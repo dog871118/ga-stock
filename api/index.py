@@ -1,4 +1,8 @@
 # 東東.STOCK - 即時追蹤 + 每日戰報整合版（後端與原 GA Stock v8 相同）
+# v7.9：「大盤」分頁改由伺服器自動計算（移植大盤分析 V3／V1.2.1：雙溫度計／止穩／極值偵測／降溫路徑／收盤價買賣訊號，
+#       新增唯讀 /api/market-calc，快取12分鐘）；證交所官方收盤＋成交金額校正 Yahoo 缺日／幽靈K棒；不用再跑 Colab、不用複製貼上
+# v7.8：新增「今日漲幅前50」「今日跌幅前50」（全市場上市＋上櫃普通股，官方盤後快照 /api/movers、/api/industry）
+#       與「精選 3+5」分頁（主流族群→短線3、波段5，多空都列；結構停損≤12%、風報比≥2、每筆風險2%、同時最多5筆/總風險≤10%）
 # v4.3：修正 Yahoo「幽靈佔位K棒」——Yahoo 對尚未更新/休市的最新交易日，會塞一根
 #       成交量0、開高低收全等於前日收盤的假K棒 → 從尾端剔除，漲跌不再誤顯示 0%
 # v4.2：修正除息日顯示——昨日收/前日收/漲跌/均線改用「原始收盤價」（與看盤軟體一致），
@@ -509,6 +513,924 @@ def market_save():
         return jsonify({'error': str(e)}), 500
 
 
+
+# ════════════════════════════════════════════════════════════════════
+# v7.9：大盤分析整合進東東STOCK（移植自「大盤分析」Colab 版：雙溫度計、止穩、極值偵測、降溫路徑）
+#   /api/market-calc：伺服器直接從 yfinance ^TWII 計算，結果快取 12 分鐘；不用再跑 Colab、不用複製貼上
+#   演算法與輸出欄位照原程式搬（函式名加 mk_ 前綴避免撞名），只額外處理資料面的坑：
+#   ① Yahoo ^TWII 日K常缺最新交易日 → 原程式用 60分K 補（收盤不準、量=0）→ 改用證交所官方 MI_5MINS_HIST 開高低收校正
+#   ② 量：Yahoo 指數量不可靠、補的日子量=0 → 用證交所 FMTQIK 成交金額 × 近期 Yahoo量/成交金額 比例換算補上
+#   ③ 幽靈K棒（開高低收=前收、或量0且高=低）從尾端剔除；週末/重複日期剔除
+#   ④ 週線缺本週 → 用日K合成最後一週
+# ════════════════════════════════════════════════════════════════════
+import pytz
+from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor as _MkTPE
+import threading as _mk_threading
+
+INDEX_TICKER = "^TWII"          # 台股加權指數
+
+def _clean_json(obj):
+    """把 NaN/inf 清成 None、numpy 型別轉原生型別，確保瀏覽器 JSON.parse 不會失敗（同大盤分析原程式）"""
+    if isinstance(obj, dict):
+        return {k: _clean_json(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_clean_json(v) for v in obj]
+    if isinstance(obj, float):
+        return None if (_math.isnan(obj) or _math.isinf(obj)) else obj
+    try:
+        if isinstance(obj, np.floating):
+            fv = float(obj)
+            return None if (_math.isnan(fv) or _math.isinf(fv)) else fv
+        if isinstance(obj, np.integer):
+            return int(obj)
+        if isinstance(obj, np.bool_):
+            return bool(obj)
+    except Exception:
+        pass
+    return obj
+
+_MK_UA = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36'}
+_MK_MONTH_CACHE = {}   # (端點, YYYYMM) → dict；過去月份資料不會變，永久快取
+
+def _mk_num(s):
+    try: return float(str(s).replace(',', ''))
+    except Exception: return None
+
+def _mk_roc_date(s):
+    # '115/12/14' → Timestamp('2026-12-14')
+    y, m, d = str(s).split('/')
+    return pd.Timestamp(int(y) + 1911, int(m), int(d))
+
+def mk_twse_month(kind, ym, cur_ym):
+    """證交所月資料（唯讀 GET）。kind='ohlc'：MI_5MINS_HIST 加權指數開高低收；kind='amt'：FMTQIK 成交金額（元）"""
+    key = (kind, ym)
+    if key in _MK_MONTH_CACHE and ym != cur_ym:
+        return _MK_MONTH_CACHE[key]
+    url = ('https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST' if kind == 'ohlc'
+           else 'https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK')
+    out = {}
+    try:
+        r = http_requests.get(url, params={'response': 'json', 'date': ym + '01'}, headers=_MK_UA, timeout=8)
+        j = r.json()
+        for row in (j.get('data') or []):
+            try:
+                dt = _mk_roc_date(row[0])
+                if kind == 'ohlc':
+                    o, h, l, c = (_mk_num(x) for x in row[1:5])
+                    if None not in (o, h, l, c) and c > 0: out[dt] = (o, h, l, c)
+                else:
+                    a = _mk_num(row[2])
+                    if a: out[dt] = a
+            except Exception:
+                continue
+    except Exception:
+        return {}
+    if out:
+        _MK_MONTH_CACHE[key] = out
+    return out
+
+def mk_fetch_twse(tw_now):
+    """抓本月＋上月的官方指數開高低收與成交金額（4 個請求並行，約 1～3 秒）"""
+    cur = tw_now.strftime('%Y%m')
+    first = tw_now.replace(day=1)
+    prev = (first - pd.Timedelta(days=1)).strftime('%Y%m')
+    jobs = [('ohlc', prev), ('ohlc', cur), ('amt', prev), ('amt', cur)]
+    with _MkTPE(max_workers=4) as ex:
+        res = list(ex.map(lambda a: mk_twse_month(a[0], a[1], cur), jobs))
+    ohlc = {}; ohlc.update(res[0]); ohlc.update(res[1])
+    amt = {}; amt.update(res[2]); amt.update(res[3])
+    return {'ohlc': ohlc, 'amt': amt}
+
+def mk_v79_fix(df_d, df_w, twse, tw_now, market_closed, fixes):
+    """v7.9 資料校正（不改演算法）：官方收盤校正、量補值、幽靈K棒剔除、週線補最後一週"""
+    d = df_d.copy()
+    if isinstance(d.columns, pd.MultiIndex): d.columns = d.columns.get_level_values(0)
+    d = d[~d.index.duplicated(keep='first')]
+    d = d[[pd.Timestamp(t).weekday() < 5 for t in d.index]]
+    if 'Volume' not in d.columns: d['Volume'] = 0.0
+    d['Volume'] = d['Volume'].fillna(0.0)
+    for _k in ('Open', 'High', 'Low', 'Close', 'Volume'):
+        if _k in d.columns: d[_k] = d[_k].astype(float)
+    # ① 證交所官方開高低收（補缺日／校正 60分K 拼出來的不準日K）
+    if twse and twse.get('ohlc'):
+        amt = twse.get('amt') or {}
+        ratios = [float(d.loc[t, 'Volume']) / a for t, a in amt.items()
+                  if t in d.index and float(d.loc[t, 'Volume']) > 0 and a > 0]
+        scale = float(np.median(ratios)) if len(ratios) >= 3 else None
+        for t in sorted(twse['ohlc'].keys()):
+            if t.date() == tw_now.date() and not market_closed:
+                continue
+            if len(d) and t < d.index[-1] - pd.Timedelta(days=45):
+                continue
+            o, h, l, c = twse['ohlc'][t]
+            tag = t.strftime('%m/%d')
+            if t not in d.index:
+                v = (amt[t] * scale) if (scale and t in amt) else 0.0
+                d.loc[t, ['Open', 'High', 'Low', 'Close', 'Volume']] = [o, h, l, c, v]
+                fixes.append(f"{tag} Yahoo 日K缺 → 用證交所官方開高低收補上（收 {c:,.2f}）" + ("；量用成交金額換算" if v else ""))
+            else:
+                oc = float(d.loc[t, 'Close'])
+                if abs(oc - c) > 0.05 or abs(float(d.loc[t, 'High']) - h) > 0.05 or abs(float(d.loc[t, 'Low']) - l) > 0.05:
+                    d.loc[t, ['Open', 'High', 'Low', 'Close']] = [o, h, l, c]
+                    fixes.append(f"{tag} 日K與官方不符（Yahoo/60分K 收 {oc:,.2f}）→ 改用證交所官方收 {c:,.2f}")
+                if float(d.loc[t, 'Volume']) <= 0 and scale and t in amt:
+                    d.loc[t, 'Volume'] = amt[t] * scale
+                    fixes.append(f"{tag} 成交量缺（Yahoo=0）→ 用證交所成交金額 {amt[t]/1e8:,.0f} 億換算")
+        d = d.sort_index()
+    # ② 尾端幽靈K棒：開高低收全等於前日收盤，或 量0 且 高=低
+    while len(d) >= 3:
+        r = d.iloc[-1]; pc = float(d['Close'].iloc[-2])
+        flat_prev = all(abs(float(r[k]) - pc) < 1e-6 for k in ('Open', 'High', 'Low', 'Close'))
+        dead = float(r['Volume']) <= 0 and abs(float(r['High']) - float(r['Low'])) < 1e-9
+        if flat_prev or dead:
+            fixes.append(f"{pd.Timestamp(d.index[-1]).strftime('%m/%d')} 幽靈K棒（未收盤佔位）→ 剔除")
+            d = d.iloc[:-1]
+        else:
+            break
+    # ③ 週線：本週（或上週）還沒進 Yahoo 週K → 用日K合成
+    w = df_w.copy()
+    try:
+        if isinstance(w.columns, pd.MultiIndex): w.columns = w.columns.get_level_values(0)
+        w = w[[x for x in ['Open', 'High', 'Low', 'Close', 'Volume'] if x in w.columns]].dropna(subset=['Close'])
+        w.index = pd.to_datetime([pd.Timestamp(t).strftime('%Y-%m-%d') for t in w.index])
+        last_d = pd.Timestamp(d.index[-1])
+        wk = last_d - pd.Timedelta(days=last_d.weekday())
+        seg = d[d.index >= wk]
+        if len(seg):
+            nc = float(seg['Close'].iloc[-1])
+            if wk not in w.index or abs(float(w.loc[wk, 'Close']) - nc) > 0.05:
+                w.loc[wk, ['Open', 'High', 'Low', 'Close', 'Volume']] = [float(seg['Open'].iloc[0]), float(seg['High'].max()),
+                                                                      float(seg['Low'].min()), nc, float(seg['Volume'].sum())]
+                w = w.sort_index()
+                fixes.append(f"週K（{wk.strftime('%m/%d')} 那週）用日K合成，收 {nc:,.2f}")
+    except Exception:
+        w = df_w
+    return d, w
+
+def mk_fetch_frames():
+    """抓 ^TWII 日K(3y)／週K(6y)／60分K(60d)／近1月日K（同原程式的來源與期間）"""
+    df_d = yf.download(INDEX_TICKER, period="3y",  interval="1d",  auto_adjust=True, progress=False)
+    df_w = yf.download(INDEX_TICKER, period="6y",  interval="1wk", auto_adjust=True, progress=False)
+    try:
+        df_h = yf.download(INDEX_TICKER, period="60d", interval="60m", auto_adjust=True, progress=False)
+    except Exception:
+        df_h = pd.DataFrame()
+    try:
+        hist = yf.Ticker(INDEX_TICKER).history(period="1mo", interval="1d", auto_adjust=True)
+    except Exception:
+        hist = None
+    return df_d, df_w, df_h, hist
+
+# ── 以下函式照「大盤分析 V3（V1.2.1）」原程式搬移（名稱加 mk_ 前綴），演算法未改 ──
+# ---------- 共用：取單一收盤/OHLCV 序列（處理 MultiIndex） ----------
+def mk_col(df, name):
+    if isinstance(df.columns, pd.MultiIndex):
+        return df[name].iloc[:, 0].dropna()
+    return df[name].dropna()
+
+
+# ---------- 指標計算 ----------
+def mk_ma(s, n):
+    return s.rolling(n).mean()
+
+def mk_bias(price, ma_series):
+    return (price - ma_series) / ma_series * 100.0
+
+def mk_rsi(close, n=14):
+    d = close.diff()
+    up = d.clip(lower=0).rolling(n).mean()
+    dn = (-d.clip(upper=0)).rolling(n).mean()
+    rs = up / dn.replace(0, np.nan)
+    return 100 - 100 / (1 + rs)
+
+def mk_kd(high, low, close, n=9, k_s=3, d_s=3):
+    ll = low.rolling(n).min()
+    hh = high.rolling(n).max()
+    rsv = (close - ll) / (hh - ll).replace(0, np.nan) * 100
+    k = rsv.ewm(com=k_s - 1, adjust=False).mean()
+    d = k.ewm(com=d_s - 1, adjust=False).mean()
+    return k, d
+
+def mk_macd(close, fast=12, slow=26, sig=9):
+    ef = close.ewm(span=fast, adjust=False).mean()
+    es = close.ewm(span=slow, adjust=False).mean()
+    dif = ef - es
+    dea = dif.ewm(span=sig, adjust=False).mean()
+    osc = dif - dea
+    return dif, dea, osc
+
+def mk_atr(high, low, close, n=14):
+    pc = close.shift(1)
+    tr = pd.concat([(high - low), (high - pc).abs(), (low - pc).abs()], axis=1).max(axis=1)
+    return tr.rolling(n).mean()
+
+def mk_obv(close, vol):
+    sign = np.sign(close.diff()).fillna(0)
+    return (sign * vol).cumsum()
+
+def mk_pct_rank(series, value):
+    """value 在 series 歷史分布的百分位 (0~100)"""
+    s = series.dropna()
+    if len(s) < 20 or pd.isna(value):
+        return None
+    return float((s <= value).mean() * 100)
+
+
+# ---------- 趨勢判斷 ----------
+def mk_trend_of(close):
+    """用 5/20/60 均線排列判斷 多 / 空 / 盤"""
+    if len(close) < 60:
+        return "資料不足"
+    p  = float(close.iloc[-1])
+    m5, m20, m60 = float(mk_ma(close,5).iloc[-1]), float(mk_ma(close,20).iloc[-1]), float(mk_ma(close,60).iloc[-1])
+    if p > m5 > m20 > m60:
+        return "多頭"
+    if p < m5 < m20 < m60:
+        return "空頭"
+    return "盤整"
+
+
+# ---------- 收盤價買賣訊號（V1.2：與東東app/V27 同一套 2 日收盤突破狀態機） ----------
+def mk_close_signal(close):
+    """
+    逐根K棒跑完整狀態機（不跳關）：
+      空手時：收盤 突破 前兩日收盤最高 → 買進（當根）→ 之後為 持有
+      持有時：收盤 跌破 前兩日收盤最低 → 賣出（當根）→ 之後為 空手
+    回傳 (訊號, 天數)：
+      買進/賣出 = 訊號發生在最後一根，天數=1
+      持有 = 進場中（含買進日）第 N 天；空手 = 出場後（含賣出日）第 N 天
+    """
+    if len(close) < 3:
+        return "空手", 0
+    in_market = False   # 是否在場內
+    sig = "空手"; count = 0
+    for i in range(2, len(close)):
+        p  = float(close.iloc[i])
+        hi = float(close.iloc[i-2:i].max())
+        lo = float(close.iloc[i-2:i].min())
+        if not in_market:
+            if p > hi:
+                in_market = True; sig = "買進"; count = 1
+            else:
+                sig = "空手"; count += 1
+        else:
+            if p < lo:
+                in_market = False; sig = "賣出"; count = 1
+            else:
+                sig = "持有"; count += 1
+    return sig, count
+
+MK_SIG_ICON = {"買進": "🟢", "持有": "🟡", "賣出": "🔴", "空手": "⬜"}
+
+
+# ---------- 背離偵測（V1.1 修正版：加三道過濾，避免多頭盤天天誤判） ----------
+def mk_divergence(price, ind, look=40, ob=None, os_=None, margin=0.0):
+    """
+    背離偵測（價的擺動高低 vs 指標），三道過濾：
+      1. 價必須「近期確實創高/創低」（極值落在視窗最後 1/4，且現價貼近視窗極值）
+      2. 指標背道而馳幅度要超過 margin（差一點點不算）
+      3. 指標必須「已在轉折」（頂背離→指標正下彎；底背離→指標正上彎）
+         → 當天大漲、指標還往上時，不會誤報頂背離
+      ob / os_：指標高/低檔門檻（RSI 等 0~100 指標才傳；MACD/OBV 傳 None 不檢查）
+    """
+    if len(price) < look or len(ind) < look:
+        return "無"
+    p = price.iloc[-look:].reset_index(drop=True)
+    q = ind.iloc[-look:].reset_index(drop=True)
+    n = len(p); half = n // 2; recent = max(3, look // 4)
+    ind_down = float(q.iloc[-1]) < float(q.iloc[-3])
+    ind_up   = float(q.iloc[-1]) > float(q.iloc[-3])
+    # ── 頂背離：價創高、指標未同步創高、指標已下彎、（高檔才有頂）──
+    p1i = int(p.iloc[:half].idxmax()); p2i = int(p.iloc[half:].idxmax())
+    price_hh    = p.iloc[p2i] > p.iloc[p1i]
+    high_recent = (p2i >= n - recent) and (float(p.iloc[-1]) >= float(p.max()) * 0.99)
+    ind_lower   = q.iloc[p2i] < q.iloc[p1i] - margin
+    zone_ok     = (ob is None) or (q.iloc[p1i] >= ob) or (q.iloc[p2i] >= ob)
+    if price_hh and high_recent and ind_lower and zone_ok and ind_down:
+        return "頂背離"
+    # ── 底背離：對稱 ──
+    l1i = int(p.iloc[:half].idxmin()); l2i = int(p.iloc[half:].idxmin())
+    price_ll   = p.iloc[l2i] < p.iloc[l1i]
+    low_recent = (l2i >= n - recent) and (float(p.iloc[-1]) <= float(p.min()) * 1.01)
+    ind_higher = q.iloc[l2i] > q.iloc[l1i] + margin
+    zone_ok2   = (os_ is None) or (q.iloc[l1i] <= os_) or (q.iloc[l2i] <= os_)
+    if price_ll and low_recent and ind_higher and zone_ok2 and ind_up:
+        return "底背離"
+    return "無"
+
+
+# ---------- 量價型態 ----------
+def mk_vol_price(close, vol):
+    if len(close) < 6 or vol is None or len(vol) < 6:
+        return "量價不明"
+    p_up = close.iloc[-1] > close.iloc[-2]
+    v = float(vol.iloc[-1]); vma = float(vol.iloc[-6:-1].mean())
+    if vma == 0: return "量價不明"
+    r = v / vma
+    if r >= 1.5 and p_up:   return "量增價漲（健康）"
+    if r >= 1.5 and not p_up: return "量增價跌（賣壓/出貨）"
+    if r <= 0.7 and p_up:   return "量縮價漲（背離、追價力弱）"
+    if r <= 0.7 and not p_up: return "量縮價跌（賣壓減緩）"
+    if r >= 2.2:            return "爆量（過熱或換手，留意變盤）"
+    return "量價中性"
+
+
+# ---------- K 線型態（輕量、當確認用） ----------
+def mk_candle(open_, high, low, close):
+    if len(close) < 2:
+        return "無"
+    o,h,l,c = float(open_.iloc[-1]),float(high.iloc[-1]),float(low.iloc[-1]),float(close.iloc[-1])
+    po,pc = float(open_.iloc[-2]),float(close.iloc[-2])
+    rng = h - l
+    if rng == 0: return "無"
+    body = abs(c - o)
+    # 多頭吞噬 / 空頭吞噬
+    if c > o and pc < po and c >= po and o <= pc: return "多頭吞噬"
+    if c < o and pc > po and c <= po and o >= pc: return "空頭吞噬"
+    # 十字星（變盤）
+    if body / rng < 0.1: return "十字星（變盤）"
+    # 長下影錘子 / 長上影流星
+    lower = min(o,c) - l; upper = h - max(o,c)
+    if lower > body*2 and upper < body: return "下影錘子（止跌）"
+    if upper > body*2 and lower < body: return "上影流星（賣壓）"
+    if c > o and body/rng > 0.7: return "長紅"
+    if c < o and body/rng > 0.7: return "長黑"
+    return "無明顯型態"
+
+
+def mk_rnd(x, d=0):
+    try:
+        if pd.isna(x): return None
+        return round(float(x), d) if d else int(round(float(x)))
+    except: return None
+
+
+
+def mk_analyze_core(df_d, df_w, df_h, _hist=None, tw_now=None, twse=None, _debug=None):
+    # v7.9：原 analyze() 的下載改由 mk_fetch_frames() 先抓好傳進來（方便快取、計時、比對），演算法不變
+    if tw_now is None: tw_now = datetime.now(pytz.timezone("Asia/Taipei"))
+    TODAY = tw_now.strftime("%Y-%m-%d"); NOW = tw_now.strftime("%Y-%m-%d %H:%M")
+    if df_h is None: df_h = pd.DataFrame()
+    _fixes = []; _diag = []
+
+    # ── 多來源補洞：^TWII 日線在 yfinance 常缺/延遲最近交易日，
+    #    用 Ticker.history 與 60分K聚合成日K，補回日線缺少的交易日 ──
+    def _normalize_daily(dfd):
+        d = dfd.copy()
+        if isinstance(d.columns, pd.MultiIndex): d.columns = d.columns.get_level_values(0)
+        keep = [x for x in ["Open","High","Low","Close","Volume"] if x in d.columns]
+        d = d[keep].copy()
+        d.index = pd.to_datetime([pd.Timestamp(t).strftime("%Y-%m-%d") for t in d.index])
+        return d
+    def _daily_from_60m(dfh):
+        try:
+            if dfh is None or len(dfh) == 0: return None
+            def g1(nm):
+                if isinstance(dfh.columns, pd.MultiIndex): return dfh[nm].iloc[:, 0]
+                return dfh[nm]
+            o=g1("Open"); h=g1("High"); l=g1("Low"); c=g1("Close")
+            try: v=g1("Volume")
+            except Exception: v=pd.Series(0.0, index=dfh.index)
+            idx = pd.to_datetime(dfh.index)
+            try:
+                if getattr(idx, "tz", None) is not None: idx = idx.tz_convert("Asia/Taipei")
+            except Exception: pass
+            key = pd.to_datetime([pd.Timestamp(t).strftime("%Y-%m-%d") for t in idx])
+            fr = pd.DataFrame({"Open":list(o),"High":list(h),"Low":list(l),
+                               "Close":list(c),"Volume":list(v)}, index=key).dropna(subset=["Close"])
+            gg = fr.groupby(level=0)
+            return pd.DataFrame({"Open":gg["Open"].first(),"High":gg["High"].max(),
+                                 "Low":gg["Low"].min(),"Close":gg["Close"].last(),
+                                 "Volume":gg["Volume"].sum()}).sort_index()
+        except Exception:
+            return None
+    try:
+        _rec = None
+        try:
+            _hh = _hist
+            if _hh is not None and len(_hh): _rec = _normalize_daily(_hh)
+        except Exception:
+            _rec = None
+        _dh = _daily_from_60m(df_h)
+        _dd = _normalize_daily(df_d)
+        for _src in [_rec, _dh]:        # 只補日線「缺少的日期」，不覆蓋既有日K
+            if _src is not None and len(_src):
+                _miss = _src[~_src.index.isin(_dd.index)]
+                if len(_miss): _dd = pd.concat([_dd, _miss]).sort_index()
+        df_d = _dd
+    except Exception:
+        pass
+
+    # ★ 丟掉「未完成的當日K棒」：盤中(13:30前)抓到的當天那根還沒收完，
+    #    會把昨天盤後資料擠掉，造成大盤分析比 V26 多一天/數字異常
+    market_closed = (tw_now.hour > 13) or (tw_now.hour == 13 and tw_now.minute >= 30)
+    def _drop_unfinished(d):
+        if d is None or len(d) == 0: return d
+        try:
+            last_d = pd.Timestamp(d.index[-1]).date()
+        except Exception:
+            return d
+        if last_d == tw_now.date() and not market_closed:
+            return d.iloc[:-1]      # 當天還沒收盤 → 丟掉這根未完成K棒
+        return d
+    df_d = _drop_unfinished(df_d)
+    df_h = _drop_unfinished(df_h)   # 週線(df_w)本週未收完屬正常，保留
+    # ★ v7.9：證交所官方收盤校正 + 幽靈K棒剔除 + 週線補最後一週（只修資料，不改演算法）
+    df_d, df_w = mk_v79_fix(df_d, df_w, twse, tw_now, market_closed, _fixes)
+    if _debug is not None: _debug.update({"df_d": df_d, "df_w": df_w, "df_h": df_h})
+
+    # 真正的資料日期 = 最後一根（已收盤）日K的日期
+    try:
+        DATA_DATE = pd.Timestamp(df_d.index[-1]).strftime("%Y-%m-%d")
+    except Exception:
+        DATA_DATE = TODAY
+
+    # 診斷：印出資料最後幾個交易日 + 是否疑似延遲
+    try:
+        _last_dates = [pd.Timestamp(t).strftime("%Y-%m-%d") for t in df_d.index[-3:]]
+        _diag.append(f"📅 大盤資料最後交易日：{' / '.join(_last_dates)}（取用 {DATA_DATE}）")
+        _gap = (tw_now.date() - pd.Timestamp(df_d.index[-1]).date()).days
+        if _gap >= 4:
+            _diag.append(f"⚠ 注意：最後交易日距今 {_gap} 天，^TWII 資料可能延遲，請與 V26 核對日期")
+    except Exception:
+        pass
+
+    cd  = mk_col(df_d, "Close")
+    hd  = mk_col(df_d, "High"); ld = mk_col(df_d, "Low"); od = mk_col(df_d, "Open")
+    vd  = mk_col(df_d, "Volume") if "Volume" in df_d.columns or isinstance(df_d.columns, pd.MultiIndex) else None
+    cw  = mk_col(df_w, "Close")
+
+    price = float(cd.iloc[-1])
+    prev  = float(cd.iloc[-2])
+    chg   = price - prev
+    chgp  = chg / prev * 100
+
+    # --- 均線 ---
+    mas = {n: float(mk_ma(cd, n).iloc[-1]) if len(cd) >= n else None for n in (5,10,20,60,120,240)}
+    def arrange():
+        vals = [mas[n] for n in (5,20,60) if mas[n]]
+        if len(vals) < 3: return "資料不足"
+        if mas[5] > mas[20] > mas[60]: return "多頭排列"
+        if mas[5] < mas[20] < mas[60]: return "空頭排列"
+        # 糾結：5/10/20/60 帶寬很窄
+        return "糾結"
+    ma_arr = arrange()
+
+    # --- 均線糾結 / 波動收縮 ---
+    band_series = (pd.concat([mk_ma(cd,5),mk_ma(cd,10),mk_ma(cd,20),mk_ma(cd,60)],axis=1).max(axis=1)
+                   - pd.concat([mk_ma(cd,5),mk_ma(cd,10),mk_ma(cd,20),mk_ma(cd,60)],axis=1).min(axis=1)) / cd * 100
+    band_now = float(band_series.iloc[-1])
+    band_pctile = mk_pct_rank(band_series.iloc[-500:], band_now)   # 越低=越糾結
+    atr_series = mk_atr(hd, ld, cd) / cd * 100
+    atr_pctile = mk_pct_rank(atr_series.iloc[-500:], float(atr_series.iloc[-1]))
+    squeeze = (band_pctile is not None and band_pctile <= 20)    # 帶寬在過去最窄的 20%
+    contraction = (atr_pctile is not None and atr_pctile <= 20)
+
+    # --- 乖離（10/20/60 + 歷史分位）---
+    b10 = float(mk_bias(cd, mk_ma(cd,10)).iloc[-1]) if mas[10] else None
+    b20 = float(mk_bias(cd, mk_ma(cd,20)).iloc[-1]) if mas[20] else None
+    b60 = float(mk_bias(cd, mk_ma(cd,60)).iloc[-1]) if mas[60] else None
+    b10_pctile = mk_pct_rank(mk_bias(cd, mk_ma(cd,10)).iloc[-500:], b10) if b10 is not None else None
+    b20_pctile = mk_pct_rank(mk_bias(cd, mk_ma(cd,20)).iloc[-500:], b20) if b20 is not None else None
+    b60_pctile = mk_pct_rank(mk_bias(cd, mk_ma(cd,60)).iloc[-500:], b60) if b60 is not None else None
+    if b10_pctile is None and b20_pctile is None: bias_warn = "—"
+    elif (b10_pctile or 0) >= 90 or (b20_pctile or 0) >= 90: bias_warn = "過熱（少追高、留意拉回）"
+    elif (b10_pctile is not None and b10_pctile <= 10): bias_warn = "超跌（留意反彈、勿追空）"
+    else:                         bias_warn = "正常"
+
+    # --- KD / RSI / MACD ---
+    k, d = mk_kd(hd, ld, cd)
+    k_now, d_now = float(k.iloc[-1]), float(d.iloc[-1])
+    kd_state = ("高檔過熱" if k_now>80 else "低檔超跌" if k_now<20 else "中性")
+    if k_now > d_now and k.iloc[-2] <= d.iloc[-2]: kd_state += "・黃金交叉"
+    if k_now < d_now and k.iloc[-2] >= d.iloc[-2]: kd_state += "・死亡交叉"
+    rsi_now = float(mk_rsi(cd).iloc[-1])
+    dif, dea, osc = mk_macd(cd)
+    macd_state = ("多方" if dif.iloc[-1] > dea.iloc[-1] else "空方")
+    macd_state += ("・柱狀轉強" if osc.iloc[-1] > osc.iloc[-2] else "・柱狀轉弱")
+    # ★ V1.1：MACD/OBV 無固定高低檔 → 不給 ob/os_；RSI 給 70/30 高低檔門檻 + margin
+    macd_div = mk_divergence(cd, dif)
+    rsi_div  = mk_divergence(cd, mk_rsi(cd), ob=70, os_=30, margin=2)
+
+    # --- OBV ---
+    obv_div = "無"
+    if vd is not None and len(vd) == len(cd):
+        o = mk_obv(cd, vd)
+        obv_div = mk_divergence(cd, o)
+        obv_trend = "上升" if o.iloc[-1] > o.iloc[-20] else "下降"
+    else:
+        obv_trend = "無量資料"
+
+    # --- 量價 / K線 ---
+    vp = mk_vol_price(cd, vd) if vd is not None else "無量資料"
+    cline = mk_candle(od, hd, ld, cd)
+
+    # --- 結構：近 N 日高低、突破/缺口 ---
+    hi20 = float(cd.iloc[-20:].max()); lo20 = float(cd.iloc[-20:].min())
+    new_high = price >= float(cd.iloc[-60:].max())
+    new_low  = price <= float(cd.iloc[-60:].min())
+    rng_pos = (price - lo20) / (hi20 - lo20) * 100 if hi20 > lo20 else 50
+    gap = ""
+    if float(ld.iloc[-1]) > float(hd.iloc[-2]): gap = "向上跳空"
+    elif float(hd.iloc[-1]) < float(ld.iloc[-2]): gap = "向下跳空"
+
+    # --- 多時間框架 ---
+    tr_w = mk_trend_of(cw)
+    tr_d = mk_trend_of(cd)
+    tr_h = mk_trend_of(mk_col(df_h,"Close")) if not df_h.empty else "無60分資料"
+
+    # --- ★ V1.2：收盤價買賣訊號（與東東app/V27 同邏輯，日線+週線）---
+    sig_d, cnt_d = mk_close_signal(cd)
+    sig_w, cnt_w = mk_close_signal(cw)
+    sig_d_txt = f"{MK_SIG_ICON[sig_d]}{sig_d}" + (f"（第{cnt_d}天）" if sig_d in ("持有","空手") else "（今日觸發）")
+    sig_w_txt = f"{MK_SIG_ICON[sig_w]}{sig_w}" + (f"（第{cnt_w}週）" if sig_w in ("持有","空手") else "（本週觸發）")
+    # ★ V1.2.1：給 app「日線突破」那一行顯示用（app 讀 趨勢.突破訊號）
+    sig_app_txt = f"{MK_SIG_ICON[sig_d]}{sig_d} 第{cnt_d}天｜週 {MK_SIG_ICON[sig_w]}{sig_w} 第{cnt_w}週"
+
+    # --- 關鍵價位（只用均線 + 前高低，不用樞紐點）---
+    sup = sorted({mk_rnd(v) for v in [mas[5],mas[10],mas[20],mas[60],lo20] if v and v < price}, reverse=True)[:3]
+    res = sorted({mk_rnd(v) for v in [mas[5],mas[10],mas[20],mas[60],hi20] if v and v > price})[:3]
+    turn_up   = mk_rnd(max([v for v in [mas[5],mas[20]] if v and v > price] or [hi20]))
+    turn_down = mk_rnd(min([v for v in [mas[20],mas[60]] if v and v < price] or [lo20]))
+
+    # --- ★ V1.2：訊號關卡價（明日收盤要看的兩條線）---
+    #   在場內（買進/持有）→ 跌破「最近兩日收盤最低」= 賣出
+    #   在場外（賣出/空手）→ 突破「最近兩日收盤最高」= 買進
+    sig_hi2 = mk_rnd(float(cd.iloc[-2:].max()), 2)   # 明日突破此收盤價 → 買進
+    sig_lo2 = mk_rnd(float(cd.iloc[-2:].min()), 2)   # 明日跌破此收盤價 → 賣出
+
+    # --- 短線（日內/明日）轉強/轉弱關卡（今日高低 + 昨低 + 60分高低 + 缺口）---
+    today_hi = float(hd.iloc[-1]); today_lo = float(ld.iloc[-1])
+    prev_lo  = float(ld.iloc[-2])
+    h60_hi = h60_lo = None
+    if not df_h.empty:
+        _hh = mk_col(df_h, "High"); _ll = mk_col(df_h, "Low")
+        if len(_hh) >= 20: h60_hi = float(_hh.iloc[-20:].max()); h60_lo = float(_ll.iloc[-20:].min())
+    gap_up_edge = prev_lo if gap == "向下跳空" else None     # 回補向下跳空要站回昨低
+    res_c = [v for v in [today_hi, gap_up_edge, h60_hi] if v is not None and v > price]
+    sup_c = [v for v in [today_lo, prev_lo, h60_lo] if v is not None and v < price]
+    short_up   = mk_rnd(min(res_c)) if res_c else mk_rnd(today_hi)
+    short_down = mk_rnd(max(sup_c)) if sup_c else mk_rnd(today_lo)
+
+    # ===== 帶寬狀態（修正標籤：收斂/正常/發散）=====
+    if band_pctile is None:       band_state = "—"
+    elif band_pctile <= 20:       band_state = f"收斂(分位{mk_rnd(band_pctile)}%) ← 極窄，變盤在即"
+    elif band_pctile >= 80:       band_state = f"發散(分位{mk_rnd(band_pctile)}%) ← 趨勢明確/延伸"
+    else:                         band_state = f"正常(分位{mk_rnd(band_pctile)}%)"
+
+    # ===== 長線乖離（距年線 + 歷史分位）=====
+    ya_bias = ya_pctile = None; ya_warn = ""; struct_mom = None
+    if mas[240]:
+        ya_bias = (price - mas[240]) / mas[240] * 100
+        ya_series = mk_bias(cd, mk_ma(cd,240))
+        ya_pctile = mk_pct_rank(ya_series.iloc[-500:], ya_bias)
+        # 結構動能：距年線乖離的5日變化（升=仍在加熱、降=降溫）→ 讓波段溫度會呼吸
+        if len(ya_series) >= 6:
+            d_ya = float(ya_series.iloc[-1]) - float(ya_series.iloc[-6])
+            struct_mom = max(0.0, min(100.0, 50 + d_ya * 15))
+        if ya_pctile is not None and ya_pctile >= 90:
+            ya_warn = f"距年線 +{mk_rnd(ya_bias,1)}%（歷史{mk_rnd(ya_pctile)}%分位）→ 長線乖離過大，系統性回檔風險升高"
+        elif ya_pctile is not None and ya_pctile <= 10:
+            ya_warn = f"距年線 {mk_rnd(ya_bias,1)}%（歷史{mk_rnd(ya_pctile)}%分位）→ 長線超跌，留意打底"
+
+    # ===== 量能模組（位階 / 危險量 / 築底量 / 量價背離）=====
+    vol_level = "無量資料"; vol_state = "—"; vol_div = "無量資料"; vr20 = None; vol_pctile = None
+    danger_vol = base_vol = False
+    if vd is not None and len(vd) >= 21:
+        v_now = float(vd.iloc[-1]); vma20 = float(vd.iloc[-21:-1].mean())
+        vol_pctile = mk_pct_rank(vd.iloc[-120:], v_now)
+        if vma20 > 0:
+            vr20 = v_now / vma20
+            if   vr20 >= 1.8: vol_level = f"爆量(約均量{mk_rnd(vr20,1)}倍)"
+            elif vr20 >= 1.3: vol_level = f"放大({mk_rnd(vr20,1)}倍)"
+            elif vr20 <= 0.6: vol_level = f"窒息量({mk_rnd(vr20,1)}倍)"
+            elif vr20 <= 0.8: vol_level = f"量縮({mk_rnd(vr20,1)}倍)"
+            else:             vol_level = f"正常({mk_rnd(vr20,1)}倍)"
+            big_vol   = vr20 >= 1.8
+            high_zone = (rng_pos >= 70) or (ya_pctile is not None and ya_pctile >= 85)
+            low_zone  = (rng_pos <= 30) or (ya_pctile is not None and ya_pctile <= 15)
+            danger_vol = high_zone and big_vol and (chgp <= 0.2)            # 高檔爆量但漲不動/收黑 → 出貨
+            base_vol   = low_zone and ((big_vol and chgp >= -0.2) or vr20 <= 0.6)  # 低檔爆量止跌 或 窒息量
+            if   danger_vol:               vol_state = "⚠ 高檔爆量但價滯漲/收黑 → 疑似出貨（危險量）"
+            elif low_zone and vr20 <= 0.6: vol_state = "低檔窒息量 → 賣壓竭盡，留意築底"
+            elif base_vol:                 vol_state = "低檔爆量止跌 → 疑似築底量"
+            else:                          vol_state = "—"
+            vol_div = "無"
+            if   price >= hi20 and vr20 < 1.0: vol_div = "價創高量不跟（追價力弱）"
+            elif price <= lo20 and vr20 < 0.8: vol_div = "破底量縮（殺盤力竭）"
+
+    # ===== 波段方向（中長線、結構性，不被短線翻掉）=====
+    wave = 0
+    wave += {"多頭":40,"盤整":0,"空頭":-40}.get(tr_w, 0)          # 週線最重
+    wave += {"多頭排列":25,"糾結":0,"空頭排列":-25}.get(ma_arr, 0)
+    if mas[240]: wave += 20 if price > mas[240] else -20          # 年線牛熊
+    if mas[60]:  wave += 15 if price > mas[60]  else -15          # 季線
+    wave = max(-100, min(100, wave))
+    if wave >= 35:   wave_dir = "偏多"
+    elif wave > -35: wave_dir = "中性"
+    else:            wave_dir = "偏空"
+    conf = "強" if abs(wave) >= 60 else "中" if abs(wave) >= 30 else "弱"
+
+    # ===== 短線時機（今日/數日；只修時機，不翻波段）=====
+    st = 0; notes_st = []
+    if   chgp <= -1.5: st -= 2; notes_st.append(f"單日大跌 {mk_rnd(chgp,2)}%")
+    elif chgp <= -0.8: st -= 1; notes_st.append(f"下跌 {mk_rnd(chgp,2)}%")
+    elif chgp >=  1.5: st += 2; notes_st.append(f"單日大漲 {mk_rnd(chgp,2)}%")
+    elif chgp >=  0.8: st += 1; notes_st.append(f"上漲 {mk_rnd(chgp,2)}%")
+    if gap == "向下跳空": st -= 1; notes_st.append("向下跳空")
+    if gap == "向上跳空": st += 1; notes_st.append("向上跳空")
+    if "死亡交叉" in kd_state and k_now > 70: st -= 1; notes_st.append("KD 高檔死叉")
+    if "黃金交叉" in kd_state and k_now < 30: st += 1; notes_st.append("KD 低檔金叉")
+    if rsi_div == "頂背離": st -= 1; notes_st.append("RSI 頂背離")
+    if rsi_div == "底背離": st += 1; notes_st.append("RSI 底背離")
+    if macd_div == "頂背離": st -= 1
+    if macd_div == "底背離": st += 1
+    if "柱狀轉弱" in macd_state: st -= 1;
+    if "柱狀轉強" in macd_state: st += 1
+    if sig_d == "買進": st += 1; notes_st.append("收盤突破前2日高 → 買進訊號")
+    if sig_d == "賣出": st -= 1; notes_st.append("收盤跌破前2日低 → 賣出訊號")
+    if rng_pos >= 75 and st < 0: notes_st.append("高檔短線轉弱")
+    if rng_pos <= 25 and st > 0: notes_st.append("低檔短線轉強")
+    if   st >=  2: short_dir = "轉強"
+    elif st <= -2: short_dir = "轉弱"
+    else:          short_dir = "中性"
+    short_note = "、".join(notes_st) if notes_st else "無明顯短線訊號"
+
+    # ===== 動態回檔買點區（依股價實際位置，不會叫人等已經跌破的均線）=====
+    def _pullback_zone():
+        m10, m20, m60 = mas.get(10), mas.get(20), mas.get(60)
+        if m10 and price > m10:                       # 還在 MA10 上方 → 正常等拉回
+            tail = f"／MA20（{mk_rnd(m20)}）" if m20 else ""
+            return f"等回穩或拉回 MA10（{mk_rnd(m10)}）{tail} 找買點"
+        if m20 and price > m20:                       # 已破 MA10、還在 MA20 上方
+            return f"已跌破 MA10（{mk_rnd(m10)}），改看 MA20（{mk_rnd(m20)}）能否守住；守穩才找買點，跌破再轉保守"
+        if m60 and price > m60:                       # 已破 MA20、還在季線上方
+            return f"已跌破 MA10／MA20，改看季線（{mk_rnd(m60)}）支撐；守穩才找買點"
+        if m60:                                        # 已破季線
+            return f"已跌破季線（{mk_rnd(m60)}）→ 中期轉弱，先保守，等重新站回季線再說"
+        return "等回穩再找買點"
+    pb_zone = _pullback_zone()
+
+    # ===== 綜合操作基調（波段 × 短線）=====
+    if wave_dir == "偏多":
+        if   short_dir == "轉強": tone = "波段偏多＋短線轉強 → 個股可積極、敢追帶量突破；回檔找買點。"
+        elif short_dir == "中性": tone = "波段偏多 → 逢回布局、挑強勢；別追高、嚴設停損。"
+        else:                     tone = f"波段方向偏多不變，但短線轉弱、拉回中 → 今天別追高，{pb_zone}；跌破季線才轉保守。"
+    elif wave_dir == "偏空":
+        if   short_dir == "轉強": tone = "波段偏空、短線反彈 → 別追，逢高減碼為宜。"
+        else:                     tone = "波段偏空 → 保守、空手或減碼，等止穩再說。"
+    else:
+        tone = "波段震盪 → 快進快出、嚴設停損，不追高不摸底。"
+
+    # ===== 雙溫度計（波段溫度=中長線結構過熱；短線溫度=今日過熱/拉回壓力）=====
+    def _temp(parts):
+        parts = [(v, w) for v, w in parts if v is not None and not pd.isna(v)]
+        if not parts: return 50.0
+        ws = sum(w for _, w in parts)
+        return max(0.0, min(100.0, sum(v*w for v, w in parts)/ws))
+    def _band(t):
+        return "過熱" if t>=80 else "偏熱" if t>=60 else "中性" if t>=40 else "偏冷" if t>=20 else "過冷"
+    def _bar(t):
+        f = int(round(t/10)); return "▓"*f + "░"*(10-f)
+    # 波段溫度（慢）：距年線分位40% + 60乖離分位20% + 帶寬分位10% + 結構動能30%
+    swing_temp = _temp([(ya_pctile,0.40),(b60_pctile,0.20),(band_pctile,0.10),(struct_mom,0.30)])
+    swing_i = int(round(swing_temp)); swing_band = _band(swing_temp); swing_bar = _bar(swing_i)
+    # 短線溫度（快）：RSI + K + 10日乖離分位 + 區間位置
+    short_temp = _temp([(rsi_now,0.30),(k_now,0.20),(b10_pctile,0.30),(float(rng_pos),0.20)])
+    short_i = int(round(short_temp)); short_band = _band(short_temp); short_bar = _bar(short_i)
+
+    # ===== 降溫路徑 + 止穩判定（緩跌 vs 急跌到冷，操作大不同）=====
+    ret3 = (price/float(cd.iloc[-4])-1)*100 if len(cd) >= 4 else 0.0
+    ret5 = (price/float(cd.iloc[-6])-1)*100 if len(cd) >= 6 else 0.0
+    big_down_days = sum(1 for i in range(1, min(6, len(cd)))
+                        if (float(cd.iloc[-i])/float(cd.iloc[-i-1])-1)*100 <= -1.5)
+    atr_high = (atr_pctile is not None and atr_pctile >= 70)
+    panic = (ret5 <= -6) or (chgp <= -2.5) or (big_down_days >= 2) or (gap == "向下跳空" and chgp <= -1.5 and atr_high)
+    slow_grind = (not panic) and (ret5 <= -1) and (chgp > -1.5) and (not atr_high)
+    if panic:        decline_path = "急跌（跳水）"
+    elif slow_grind: decline_path = "緩跌（陰跌）"
+    elif ret5 > 1:   decline_path = "上漲中"
+    else:            decline_path = "未明顯下跌"
+
+    prev_chgp = (float(cd.iloc[-2])/float(cd.iloc[-3])-1)*100 if len(cd) >= 3 else 0.0
+    not_break_low = (float(ld.iloc[-1]) >= float(ld.iloc[-2])) if len(ld) >= 2 else False
+    narrowing = (chgp >= -0.3) or (chgp > prev_chgp + 0.8 and prev_chgp <= -1)
+    stab_candle = cline in ("下影錘子（止跌）", "多頭吞噬", "長紅", "十字星（變盤）")
+    capit_vol = False
+    if vd is not None and len(vd) >= 21:
+        _vma20 = float(vd.iloc[-21:-1].mean())
+        capit_vol = _vma20 > 0 and float(vd.iloc[-1]) >= _vma20 * 1.8
+    reversal_sign = stab_candle or (chgp >= 0.5) or (narrowing and not_break_low) or base_vol
+    stabilized = bool(reversal_sign and (panic or short_temp < 40))
+    if stabilized:                 stab_label = "已出現止穩訊號" + ("・投降爆量" if (capit_vol or base_vol) else "")
+    elif panic or short_temp < 40: stab_label = "尚未止穩"
+    else:                          stab_label = "—"
+
+    # ===== 組合判讀（波段溫度 × 短線溫度 × 方向）=====
+    if wave_dir == "偏多":
+        if swing_temp >= 80:
+            if short_dir == "轉強" and short_temp >= 60:
+                play = "波段熱(趨勢強/延伸) + 短線仍強 → 噴出延續：別逆勢，但別追高、分批、顧好停利；短線一轉弱就會拉回。"
+            elif short_temp >= 60:
+                play = f"波段熱 + 短線過熱轉弱 → 漲多回檔(非出場)：今天別追高，{pb_zone}；趨勢未破前不空。"
+            else:
+                play = "波段熱 + 短線已降溫 → 順勢回檔到位的相對低風險買點區；等止穩分批進。"
+        else:
+            if short_temp >= 80:
+                play = "波段偏多、短線過熱 → 別追高，留意短線拉回；回檔找買點。"
+            elif short_temp < 30:
+                play = "波段偏多、短線偏冷 → 拉回到位，順勢找買點(等止穩)。"
+            else:
+                play = "波段偏多 → 正常操作，逢回布局、挑強勢，別追高、嚴設停損。"
+    elif wave_dir == "偏空":
+        if short_temp >= 70:
+            play = "波段偏空、(跌深)反彈到短線過熱 → 別追反彈，逢高調節。"
+        elif panic and not stabilized:
+            play = "波段偏空、急跌未止穩 → 別接刀，等爆量止穩再評估。"
+        elif panic and stabilized:
+            play = f"波段偏空、急跌已止穩{'(投降爆量)' if capit_vol else ''} → 可短打搶反彈(逆勢)：小倉、嚴停(破今日低/前低)、目標保守、不轉波段。"
+        elif slow_grind:
+            play = "波段偏空、緩跌(陰跌) → 賣壓未清，不搶反彈；觀望，等波段轉強。"
+        else:
+            play = "波段偏空 → 保守、空手或減碼，等止穩或波段轉強。"
+    else:
+        play = "波段中性 → 快進快出、嚴設停損，不追高不摸底；看短線溫度抓買賣點。"
+    if danger_vol:  play += "（量能:高檔爆量疑出貨，倉位偏多者降低積極度）"
+    elif base_vol:  play += "（量能:低檔量能止跌，留意築底）"
+
+    # ===== 極值偵測（噴出末端 / 急跌極值）=====
+    extreme = ""
+    if swing_temp >= 90 and (short_dir == "轉弱" or danger_vol or rsi_div == "頂背離"):
+        extreme = "🔺 噴出末端警戒：結構極熱 + 出現轉弱/出貨/背離 → 慎防急速回檔（趨勢未破前不空，但別追、減碼控管）"
+    elif swing_temp >= 90:
+        extreme = "🔺 結構極熱（噴出區）：可續漲但很延伸 → 控管倉位、顧好停利，別重壓追"
+    elif short_temp <= 15 and panic and stabilized:
+        extreme = "🔻 急跌極值＋已止穩：常見兇猛反彈 → 可逆勢小搶（嚴停、目標保守、不轉波段）"
+    elif short_temp <= 15 and panic:
+        extreme = "🔻 急跌極值（未止穩）：別接刀 → 等爆量/長下影/翻紅止穩再評估"
+
+    # ===== 變盤 / 風險警示 =====
+    warns = []
+    if squeeze: warns.append("均線帶寬極窄（過去最窄20%）→ 變盤在即，留意帶量突破方向")
+    if contraction and not squeeze: warns.append("波動壓縮（ATR 低檔）→ 醞釀變盤")
+    if short_dir == "轉弱": warns.append(f"短線轉弱：{short_note} → 今天不宜追高")
+    if bias_warn.startswith("過熱"): warns.append(f"10日乖離過熱（歷史{mk_rnd(b10_pctile)}%分位）→ 別追高")
+    if bias_warn.startswith("超跌"): warns.append(f"10日乖離超跌（歷史{mk_rnd(b10_pctile)}%分位）→ 別追空")
+    if swing_temp >= 80 and short_dir == "轉弱":
+        warns.append(f"結構過熱(波段溫度{swing_i}) + 短線轉弱 → 回檔風險升高，別追高、控管倉位")
+    if ya_pctile is not None and ya_pctile <= 10:
+        warns.append("距年線長線超跌 → 留意中長線打底")
+    if danger_vol: warns.append("高檔爆量但價滯漲/收黑 → 疑似出貨，慎防變盤")
+    if vol_div.startswith("價創高量不跟"): warns.append("價創新高量不跟 → 追價力弱，留意假突破")
+    if rsi_div == "頂背離": warns.append("RSI 頂背離 → 漲勢動能轉弱，留意反轉")
+    if macd_div == "頂背離": warns.append("MACD 頂背離 → 漲勢動能轉弱，留意反轉")
+    if obv_div == "頂背離": warns.append("OBV 量能頂背離 → 價漲量不跟，追價力弱")
+    if mas[60] and price < mas[60]: warns.append("跌破季線(60日) → 中期轉弱")
+    if mas[240] and price < mas[240]: warns.append("跌破年線(240日) → 長線轉空，最高警戒")
+    if "爆量" in vp: warns.append("爆量 → 過熱或換手，慎防變盤")
+    if short_temp >= 85: warns.append(f"短線溫度 {short_i}（過熱）→ 別追高、留意拉回")
+    if short_temp <= 15: warns.append(f"短線溫度 {short_i}（過冷）→ " + ("急跌未止穩，別接刀" if (panic and not stabilized) else ("急跌已止穩，可逆勢小搶嚴停" if (panic and stabilized) else "留意打底，等止穩")))
+    if sig_d == "賣出": warns.append("收盤價訊號：日線今日觸發「賣出」（跌破前2日收盤低點）")
+    if sig_d == "買進": warns.append("收盤價訊號：日線今日觸發「買進」（突破前2日收盤高點）")
+    if not warns: warns.append("無明顯變盤/風險警訊")
+
+    # ===== 文字報告 =====
+    L = []
+    L.append("="*52)
+    L.append(f"  📊 大盤分析（加權指數）  資料日期 {DATA_DATE}（產出 {NOW}）")
+    L.append("="*52)
+    L.append(f"  指數 {mk_rnd(price,2)}   {'▲' if chg>=0 else '▼'}{mk_rnd(abs(chg),2)} ({mk_rnd(chgp,2)}%)")
+    L.append("")
+    L.append(f"  ★ 收盤價買賣訊號（同東東app/V27）")
+    L.append(f"    日線：{sig_d_txt}　週線：{sig_w_txt}")
+    if sig_d in ("持有", "買進"):
+        L.append(f"    明日收盤 跌破 {sig_lo2} → 賣出；守住則續抱")
+    else:
+        L.append(f"    明日收盤 突破 {sig_hi2} → 買進；未突破續空手")
+    L.append("")
+    L.append(f"  ▶ 波段方向（中長線）：{wave_dir}（結構分 {wave}／信心 {conf}）")
+    L.append(f"  ▶ 短線時機（今日）　：{short_dir}（{short_note}）")
+    L.append(f"  ▶ 操作基調：{tone}")
+    L.append("")
+    L.append(f"  🌡 波段溫度 {swing_i}/100  {swing_bar}  {swing_band}（中長線結構）")
+    if struct_mom is not None:
+        _mtag = "加熱中" if struct_mom>=60 else "降溫中" if struct_mom<=40 else "持平"
+        L.append(f"     波段組成：距年線分位{mk_rnd(ya_pctile)}% / 帶寬分位{mk_rnd(band_pctile)}% / 60乖離分位{mk_rnd(b60_pctile)}% / 結構動能{mk_rnd(struct_mom)}（{_mtag}）")
+    L.append(f"  🌡 短線溫度 {short_i}/100  {short_bar}  {short_band}（今日過熱/拉回）")
+    L.append(f"     組合判讀：{play}")
+    if short_temp < 40 or panic:
+        L.append(f"     降溫路徑：{decline_path}／止穩：{stab_label}")
+    if extreme:
+        L.append(f"  {extreme}")
+    L.append("")
+    L.append(f"  趨勢  週:{tr_w}  日:{tr_d}  60分:{tr_h}")
+    L.append(f"  均線  排列:{ma_arr}")
+    L.append(f"        MA5 {mk_rnd(mas[5])} / MA20 {mk_rnd(mas[20])} / 季線 {mk_rnd(mas[60])} / 年線 {mk_rnd(mas[240])}")
+    L.append(f"  帶寬  {band_state}")
+    if ya_bias is not None:
+        L.append(f"  長線  距年線 {mk_rnd(ya_bias,1)}%（分位{mk_rnd(ya_pctile)}%）")
+    L.append(f"  量能  位階:{vol_level}   量價:{vp}   OBV:{obv_trend}")
+    if vol_state not in ("—", "無量資料"): L.append(f"        {vol_state}")
+    if vol_div not in ("無", "無量資料"): L.append(f"        量價背離:{vol_div}")
+    L.append(f"  乖離  10日:{mk_rnd(b10,2)}%(分位{mk_rnd(b10_pctile)}%)  20日:{mk_rnd(b20,2)}%(分位{mk_rnd(b20_pctile)}%)  60日:{mk_rnd(b60,2)}%(分位{mk_rnd(b60_pctile)}%) → {bias_warn}")
+    L.append(f"  指標  KD {mk_rnd(k_now)}/{mk_rnd(d_now)}（{kd_state}）  RSI {mk_rnd(rsi_now)}  MACD {macd_state}")
+    L.append(f"        背離 → MACD:{macd_div}  RSI:{rsi_div}  OBV:{obv_div}")
+    L.append(f"  結構  區間位置 {mk_rnd(rng_pos)}%（0=近低 100=近高）{'  創60日新高' if new_high else ''}{'  創60日新低' if new_low else ''}{('  '+gap) if gap else ''}")
+    L.append(f"  K線   {cline}")
+    L.append("")
+    L.append(f"  壓力 {res}    支撐 {sup}")
+    L.append(f"  波段關卡  站上 {turn_up} 偏多轉強｜跌破 {turn_down} 偏空轉弱")
+    L.append(f"  短線關卡  站上 {short_up} 短多轉強｜跌破 {short_down} 短空轉弱（日內/明日參考）")
+    L.append(f"  訊號關卡  收盤突破 {sig_hi2} 買進｜收盤跌破 {sig_lo2} 賣出（2日收盤訊號）")
+    L.append("")
+    L.append("  ⚠ 警示")
+    for w in warns: L.append(f"    • {w}")
+    L.append("="*52)
+    report_text = "\n".join(L)
+
+    # ===== JSON =====
+    data = {
+        "產出時間": NOW, "日期": DATA_DATE, "指數": "加權指數",
+        "收盤": mk_rnd(price,2), "漲跌": mk_rnd(chg,2), "漲跌幅": mk_rnd(chgp,2),
+        "收盤價訊號": {"日線": sig_d, "日線天數": cnt_d, "週線": sig_w, "週線週數": cnt_w,
+                "買進關卡": sig_hi2, "賣出關卡": sig_lo2},
+        "波段方向": wave_dir, "波段分數": wave, "信心": conf,
+        "短線時機": short_dir, "短線註記": notes_st,
+        "操作基調": tone,
+        "波段溫度": {"分數": swing_i, "等級": swing_band,
+                "組成": {"距年線分位": mk_rnd(ya_pctile), "帶寬分位": mk_rnd(band_pctile), "60日乖離分位": mk_rnd(b60_pctile), "結構動能": mk_rnd(struct_mom)}},
+        "短線溫度": {"分數": short_i, "等級": short_band,
+                "組成": {"RSI": mk_rnd(rsi_now), "K": mk_rnd(k_now), "10日乖離分位": mk_rnd(b10_pctile), "區間位置": mk_rnd(rng_pos)}},
+        "組合判讀": play,
+        "降溫路徑": decline_path, "止穩": stab_label,
+        "趨勢": {"週": tr_w, "日": tr_d, "60分": tr_h, "突破訊號": sig_app_txt},
+        "均線": {"MA5": mk_rnd(mas[5]), "MA10": mk_rnd(mas[10]), "MA20": mk_rnd(mas[20]),
+                "季線": mk_rnd(mas[60]), "半年線": mk_rnd(mas[120]), "年線": mk_rnd(mas[240]),
+                "排列": ma_arr, "帶寬": band_state},
+        "長線乖離": {"距年線": mk_rnd(ya_bias,1) if ya_bias is not None else None, "分位": mk_rnd(ya_pctile)},
+        "量價": vp, "OBV": obv_trend,
+        "量能": {"位階": vol_level, "判讀": vol_state, "量價背離": vol_div,
+                "今量對20日均量": mk_rnd(vr20,2) if vr20 is not None else None, "量分位": mk_rnd(vol_pctile)},
+        "乖離": {"10日": mk_rnd(b10,2), "20日": mk_rnd(b20,2), "60日": mk_rnd(b60,2),
+                "10日分位": mk_rnd(b10_pctile), "20日分位": mk_rnd(b20_pctile), "60日分位": mk_rnd(b60_pctile), "警示": bias_warn},
+        "指標": {"KD": f"{mk_rnd(k_now)}/{mk_rnd(d_now)}", "KD狀態": kd_state, "RSI": mk_rnd(rsi_now),
+                "MACD": macd_state, "背離": {"MACD": macd_div, "RSI": rsi_div, "OBV": obv_div}},
+        "結構": {"區間位置": mk_rnd(rng_pos), "創60日新高": bool(new_high), "創60日新低": bool(new_low), "缺口": gap or "無"},
+        "K線": cline,
+        "關鍵價位": {"壓力": res, "支撐": sup, "轉多關卡": turn_up, "轉空關卡": turn_down,
+                "短線轉強": short_up, "短線轉弱": short_down},
+        "極值偵測": extreme,
+        "警示": warns,
+    }
+    data["資料修正"] = _fixes      # v7.9 新增（前端顯示資料校正說明用）
+    data["資料診斷"] = _diag
+    return data
+
+
+
+
+def mk_analyze(_debug=None):
+    tw_now = datetime.now(pytz.timezone("Asia/Taipei"))
+    t0 = time.time()
+    with _MkTPE(max_workers=2) as ex:
+        f_tw = ex.submit(mk_fetch_twse, tw_now)
+        df_d, df_w, df_h, hist = mk_fetch_frames()
+        try: twse = f_tw.result(timeout=12)
+        except Exception: twse = None
+    t1 = time.time()
+    data = mk_analyze_core(df_d, df_w, df_h, hist, tw_now, twse, _debug)
+    t2 = time.time()
+    data["計算耗時"] = {"抓資料秒": round(t1 - t0, 2), "計算秒": round(t2 - t1, 2),
+                    "證交所校正": bool(twse and twse.get('ohlc'))}
+    return _clean_json(data)
+
+_MK_CACHE = {'t': 0.0, 'data': None}
+_MK_LOCK = _mk_threading.Lock()
+_MK_TTL = 12 * 60   # 快取 12 分鐘
+
+@app.route('/api/market-calc', methods=['GET'])
+def market_calc():
+    """v7.9：大盤分析即時計算（唯讀；只讀 Yahoo 與證交所公開資料，不寫任何東西）"""
+    refresh = request.args.get('refresh') == '1'
+    now = time.time()
+    c = _MK_CACHE
+    if c['data'] is not None and (now - c['t'] < _MK_TTL) and not (refresh and now - c['t'] > 60):
+        return jsonify({'ok': True, 'market': c['data'], 'cached': True, 'age_sec': int(now - c['t'])})
+    with _MK_LOCK:
+        if c['data'] is not None and time.time() - c['t'] < 60:   # 別人剛算好 → 直接用
+            return jsonify({'ok': True, 'market': c['data'], 'cached': True, 'age_sec': int(time.time() - c['t'])})
+        try:
+            data = mk_analyze()
+            c['data'] = data; c['t'] = time.time()
+            return jsonify({'ok': True, 'market': data, 'cached': False, 'age_sec': 0})
+        except Exception as e:
+            if c['data'] is not None:
+                return jsonify({'ok': True, 'market': c['data'], 'cached': True, 'stale': True,
+                                'age_sec': int(time.time() - c['t']), 'error': str(e)})
+            return jsonify({'ok': False, 'error': str(e)}), 500
+
+
 HTML_PAGE = """<!DOCTYPE html>
 <html lang="zh-TW">
 <head>
@@ -770,13 +1692,37 @@ html, body {
 .imp-panel{margin-top:8px;}
 .imp-box{width:100%;height:90px;background:#132338;border:1px solid #1e3a5f;border-radius:10px;color:#cfe0f0;font-size:12px;padding:9px;font-family:monospace;box-sizing:border-box;}
 .imp-do{margin-top:8px;width:100%;background:#38bdf8;color:#04223a;border:none;border-radius:10px;padding:10px;font-size:14px;font-weight:700;cursor:pointer;}
+
+/* v7.8：漲跌幅前50、精選3+5 */
+.tab-x{border-color:rgba(255,214,10,.45)!important;color:#ffd60a!important;}
+.tab-x.active{background:#ffd60a!important;color:#04223a!important;}
+.x-title{flex:1;font-size:16px;font-weight:800;color:#e6edf5;padding:6px 2px;}
+.x-opt{padding:2px 14px 6px;font-size:12px;color:#7aa8d0;}
+.x-opt select{background:#132338;color:#cfe0f0;border:1px solid #1e3a5f;border-radius:6px;padding:3px 6px;font-family:inherit;}
+.x-sec{margin:14px 14px 6px;font-size:13px;font-weight:800;color:#38bdf8;border-left:3px solid #38bdf8;padding-left:8px;}
+.x-note{margin:4px 14px;font-size:11.5px;color:#9fb6cc;line-height:1.7;}
+.mv-tbl{margin:4px 10px;border:1px solid #1e3a5f;border-radius:10px;overflow:hidden;}
+.mv-row{display:grid;grid-template-columns:26px 44px 1.3fr 58px 74px 58px 1.2fr;gap:4px;align-items:center;padding:7px 8px;font-size:12.5px;border-top:1px solid #16304d;color:#cdd9e5;cursor:pointer;}
+.mv-row:first-child{border-top:none;}
+.mv-hdr{background:#132338;color:#7aa8d0;font-size:11px;cursor:default;}
+.mv-rk{color:#7aa8d0;font-size:11px;}
+.mv-nm small{display:block;color:#6f8fae;font-size:10px;}
+.mv-gp{font-size:10.5px;color:#9fb6cc;line-height:1.4;}
+.mv-gp b{color:#ffd60a;font-weight:700;}
+.pk-wrap{overflow-x:auto;margin:4px 10px;border:1px solid #1e3a5f;border-radius:10px;}
+.pk-t{border-collapse:collapse;font-size:12px;color:#cdd9e5;min-width:980px;width:100%;}
+.pk-t th{background:#132338;color:#7aa8d0;font-weight:700;padding:6px 6px;text-align:left;white-space:nowrap;font-size:11px;}
+.pk-t td{padding:6px 6px;border-top:1px solid #16304d;vertical-align:top;line-height:1.5;}
+.pk-t td.why{min-width:220px;font-size:11px;color:#a0b4c8;}
+.pk-box{margin:6px 14px;padding:10px 12px;background:#0e1c30;border:1px solid #1e3a5f;border-radius:10px;font-size:12.5px;color:#cdd9e5;line-height:1.75;}
+.pk-badge{display:inline-block;padding:1px 7px;border-radius:6px;font-size:11px;font-weight:800;margin-right:4px;}
 </style>
 </head>
 <body>
 
 <div class="hdr">
   <div class="hdr-top">
-    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.7</span></div>
+    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.9</span></div>
     <div class="hdr-btns" id="trackBtns">
       <button class="hbtn" onclick="toggleSigHelp()">❔ 說明</button>
       <button class="hbtn" id="btnLoad" onclick="loadCloud()">⬇ 載雲端</button>
@@ -913,8 +1859,9 @@ function saveTabOrder(o){ localStorage.setItem(TK, JSON.stringify(o)); }
 function renderTabs(){
   const all = allGroups(), order = loadTabOrder();
   let h = order.map((gi, pos) =>
-    `<button class="tab${gi===cur?' active':''}${sortMode?' sorting':''}${sortMode&&sortPick===pos?' picked':''}" onclick="tabTap(${pos},${gi})">${all[gi].name}</button>`
+    `<button class="tab${(gi===cur&&!xtab)?' active':''}${sortMode?' sorting':''}${sortMode&&sortPick===pos?' picked':''}" onclick="tabTap(${pos},${gi})">${all[gi].name}</button>`
   ).join('');
+  if(!sortMode) h += XTABS.map(([k,l]) => `<button class="tab tab-x${xtab===k?' active':''}" onclick="xsw('${k}')">${l}</button>`).join('');  // v7.8 新分頁
   h += `<button class="tab tab-sort" onclick="toggleSort()">${sortMode?'✓ 完成':'⇄'}</button>`;
   if(sortMode) h += `<button class="tab tab-sort" onclick="resetTabOrder()">↺ 預設</button>`;
   document.getElementById('tabs').innerHTML = h;
@@ -1274,6 +2221,7 @@ function renderSpecial(type) {
 }
 
 function render(){
+  if(xtab){ syncLatest(); renderTabs(); renderX(); return; }  // v7.8：在新分頁時
   if(cur>=groups.length||cur<0) cur=0;
   syncLatest();  // 防呆：cur只在自選群組範圍
   renderTabs();
@@ -1419,7 +2367,7 @@ function rc(s,gi,si,readonly=false){
   </div>`;
 }
 
-function sw(i){ cur=i; render(); }
+function sw(i){ cur=i; xtab=null; render(); }
 function rn(gi,v){ groups[gi].name=v.trim()||DN[gi]; sgr(); renderTabs(); }
 
 // ===== 五段式分析（點卡片展開，即時抓60分K計算）=====
@@ -3782,15 +4730,24 @@ function biasColor(d){ return d==='偏多'?'#ff453a': d==='偏空'?'#30d158':'#8
 function tempColor(b){ return b==='過熱'?'#ff453a': b==='偏熱'?'#ff9f0a': b==='中性'?'#8e8e93': b==='偏冷'?'#5ac8fa':'#0a84ff'; }
 function shortColor(d){ return d==='轉強'?'#ff453a': d==='轉弱'?'#30d158':'#8e8e93'; }  // 台股：轉強=紅、轉弱=綠
 
-async function loadMarket(){
+async function loadMarket(force){
   mktLoaded=true;
   const m=document.getElementById('mktMain');
-  m.innerHTML='<div class="loading">載入今日大盤中…</div>';
+  m.innerHTML='<div class="loading">'+(force?'重新計算今日大盤中…':'自動計算今日大盤中…（伺服器剛喚醒時約需 30～60 秒）')+'</div>';
+  // v7.9：先用伺服器自動計算（/api/market-calc）；失敗才退回雲端貼上版 → 本機 → 內建預覽
+  try{
+    const r=await fetch('/api/market-calc'+(force?'?refresh=1':''),{signal:AbortSignal.timeout(90000)});
+    const j=await r.json();
+    if(j && j.ok && j.market && (j.market['波段方向']||j.market['波段溫度'])){
+      MKT=j.market; MKT.__src='calc'; MKT.__cached=!!j.cached; MKT.__stale=!!j.stale;
+      renderMkt(); return;
+    }
+  }catch(e){}
   try{
     const r=await fetch('/api/market-load',{signal:AbortSignal.timeout(20000)});
     const j=await r.json();
     if(j && j.market){
-      MKT=JSON.parse(j.market); MKT.__src='cloud';
+      MKT=JSON.parse(j.market); MKT.__src='cloud'; MKT.__calcfail=true;
       try{ localStorage.setItem(MKT_KEY, j.market); }catch(e){}
       renderMkt(); return;
     }
@@ -3800,6 +4757,7 @@ async function loadMarket(){
     if(saved){ MKT=JSON.parse(saved); MKT.__src='paste'; }
     else { MKT=EMBEDDED_MKT; MKT.__src='preview'; }
   }catch(e){ MKT=EMBEDDED_MKT; MKT.__src='preview'; }
+  MKT.__calcfail=true;
   renderMkt();
 }
 function toggleImportMkt(){
@@ -3860,9 +4818,12 @@ function renderMkt(){
     </div>
   </div>`;
   h+=`<div class="rpt-date">資料日期：${rg(MKT,'日期')}　產出 ${rg(MKT,'產出時間','')}</div>`;
-  h+= src==='cloud' ? `<div class="rpt-src live">● 已同步雲端（手機／電腦都看得到）</div>`
+  h+= src==='calc' ? `<div class="rpt-src live">● 自動計算・資料日 ${rg(MKT,'日期')}${MKT.__stale?'（⚠ 本次重算失敗，顯示上一次結果）':''}　<a href="javascript:void(0)" onclick="loadMarket(true)" style="color:#38bdf8">🔄 重新計算</a></div>`
+     : src==='cloud' ? `<div class="rpt-src live">● 已同步雲端（手機／電腦都看得到）</div>`
      : src==='paste' ? `<div class="rpt-src live">● 已匯入今日大盤</div>`
      : `<div class="rpt-src cache">● 內建預覽資料（貼上今日大盤後即更新）</div>`;
+  if(src!=='calc' && MKT.__calcfail) h+=`<div class="rpt-src cache">● 自動計算暫時失敗，先顯示上面這份；<a href="javascript:void(0)" onclick="loadMarket(true)" style="color:#38bdf8">🔄 再試一次</a></div>`;
+  if(src==='calc' && (MKT['資料修正']||[]).length) h+=`<div class="rpt-src" style="color:#7aa8d0">資料校正：${(MKT['資料修正']||[]).join('；')}</div>`;
   h+=`<div class="ov">
     <div class="ov-bias" style="color:${biasColor(wd)}">波段 ${wd}</div>
     <div style="text-align:center;color:#9fb6cc;font-size:14px;margin-top:-4px">
@@ -4418,6 +5379,421 @@ function rptTmr(){
       <div class="card-meta"><span>停損 <b class="c-sell">${rg(s,'停損')}</b></span><span>明日 <b>${rg(s,'明日')}</b></span></div>
     </div>`;
   }).join('');
+}
+
+
+// ════════ v7.8：今日漲幅／跌幅前50 ＋ 精選 3+5（多空都列）════════
+let xtab=null;  // null＝自選群組；'up'／'down'／'picks'＝v7.8 新分頁
+const XTABS=[['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5']];
+function xsw(t){ xtab=t; renderTabs(); renderX(); window.scrollTo(0,0); }
+function renderX(){ if(xtab==='picks') renderPicks(); else renderMovers(xtab); }
+
+// ── 漲跌幅前50 ──
+const MOV={up:null,down:null}, MOVLOAD={up:false,down:false}, MOVCARD={};
+let MOVMINVOL=0, MOVCARDLOAD=false, INDMAP=null, INDLOAD=false;
+async function loadIndustry(){
+  if(INDMAP||INDLOAD) return;
+  INDLOAD=true;
+  for(let t=0;t<4;t++){
+    try{
+      const r=await fetch('/api/industry',{signal:AbortSignal.timeout(30000)});
+      const j=await r.json();
+      if(j&&j.map&&Object.keys(j.map).length) INDMAP=j.map;
+      if(j&&!j.pending) break;            // 抓完（或官方來源都失敗）就停
+    }catch(e){}
+    await new Promise(rs=>setTimeout(rs,8000));
+  }
+  INDLOAD=false;
+  if(xtab==='up'||xtab==='down') renderMovers(xtab);
+}
+function inGroups(id){ return groups.filter(g=>(g.stocks||[]).some(s=>s.id===id)).map(g=>g.name); }
+async function loadMovers(dir,refresh){
+  MOVLOAD[dir]=true; if(xtab===dir) renderMovers(dir);
+  try{
+    await wakeServer();
+    const r=await fetch('/api/movers?dir='+dir+'&n=50&minvol='+MOVMINVOL+(refresh?'&refresh=1':''),{signal:AbortSignal.timeout(45000)});
+    MOV[dir]=await r.json();
+  }catch(e){ MOV[dir]={ok:false,error:'載入逾時或失敗，請按「↻ 重新整理」再試'}; }
+  MOVLOAD[dir]=false;
+  if(xtab===dir) renderMovers(dir);
+  loadIndustry();
+}
+function setMinVol(v){ MOVMINVOL=Number(v)||0; MOV.up=null; MOV.down=null; if(xtab==='up'||xtab==='down') renderMovers(xtab); }
+function mvRefresh(dir){ MOV[dir]=null; loadMovers(dir,true); }
+function renderMovers(dir){
+  const m=document.getElementById('main');
+  const d=MOV[dir];
+  if(!d && !MOVLOAD[dir]){ loadMovers(dir,false); return; }
+  const title=dir==='up'?'今日漲幅前50':'今日跌幅前50';
+  let h='<div class="grp-bar"><div class="x-title">'+title+'</div><button class="scan-btn" onclick="mvRefresh('+"'"+dir+"'"+')">↻ 重新整理</button></div>';
+  h+='<div class="x-opt">成交量門檻 <select onchange="setMinVol(this.value)">'
+    +[0,100,500,1000].map(v=>'<option value="'+v+'"'+(v===MOVMINVOL?' selected':'')+'>'+(v===0?'不限':'≥ '+v+' 張')+'</option>').join('')
+    +'</select>　（量太小的冷門股容易暴漲暴跌，可設門檻過濾）</div>';
+  if(MOVLOAD[dir]||!d){ m.innerHTML=h+'<div class="loading">抓取證交所＋櫃買中心全市場收盤行情中…（約 5～15 秒）</div>'; return; }
+  if(!d.ok){ m.innerHTML=h+'<div class="empty">'+(d.error||'載入失敗')+'</div>'; return; }
+  h+='<div class="upd-time">資料日：上市 '+(d.date_twse||'—')+'／上櫃 '+(d.date_tpex||'—')
+    +(d.note?'<br><span style="color:#ff9f0a">⚠ '+d.note+'</span>':'')
+    +'<br>全市場普通股 '+d.universe+' 檔（已排除 ETF／權證／ETN），漲跌停標記依 ±9.5% 估計</div>';
+  h+='<div class="mv-tbl"><div class="mv-row mv-hdr"><span>#</span><span>代號</span><span>名稱</span><span>收盤</span><span>漲跌幅</span><span>量(張)</span><span>族群</span></div>';
+  h+=d.rows.map(r=>{
+    const col=r.pct>=0?'#ff453a':'#30d158';
+    const ind=(INDMAP&&INDMAP[r.id])||r.industry||'';
+    const gs=inGroups(r.id);
+    return '<div class="mv-row" onclick="mvGoto('+"'"+r.id+"'"+')">'
+      +'<span class="mv-rk">'+r.rank+'</span><span class="dm-id">'+r.id+'</span>'
+      +'<span class="mv-nm">'+r.name+'<small>'+r.market+'</small></span>'
+      +'<span style="color:'+col+'">'+r.close+'</span>'
+      +'<span style="color:'+col+';font-weight:800">'+(r.pct>=0?'+':'')+Number(r.pct).toFixed(2)+'%'+(r.limit?'<small> '+r.limit+'</small>':'')+'</span>'
+      +'<span>'+Number(r.vol).toLocaleString()+'</span>'
+      +'<span class="mv-gp">'+ind+(gs.length?'<br><b>★ '+gs.join('、')+'</b>':'')+'</span></div>';
+  }).join('');
+  h+='</div><div class="x-note">★＝已在你的自選群組裡。點一列可跳到下方訊號卡（需先載入）。</div>';
+  const ids=d.rows.map(r=>r.id), have=ids.filter(id=>MOVCARD[id]).length;
+  h+='<div class="x-sec">訊號卡（東東STOCK 原本的日／週訊號、均線、布林、評分、五段式）</div>';
+  h+='<div class="imp-bar"><button class="imp-btn" id="mvCardBtn" onclick="loadMoverCards('+"'"+dir+"'"+')">'
+    +(MOVCARDLOAD?'載入中…':(have<ids.length?'⚡ 載入 '+ids.length+' 檔訊號卡（每 5 檔一批，約 1～3 分鐘）':'✓ 已載入 '+have+' 檔，按此重抓'))+'</button></div>';
+  h+=ids.filter(id=>MOVCARD[id]).map((id,i)=>'<div id="mvc-'+id+'">'+rc(Object.assign({id:id},MOVCARD[id]),-1,i,true)+'</div>').join('');
+  m.innerHTML=h;
+}
+async function loadMoverCards(dir){
+  const d=MOV[dir];
+  if(MOVCARDLOAD||!d||!d.ok) return;
+  MOVCARDLOAD=true;
+  await wakeServer();
+  const ids=d.rows.map(r=>r.id), C=5, total=Math.ceil(ids.length/C);
+  for(let c=0;c<total;c++){
+    const part=ids.slice(c*C,(c+1)*C);
+    const btn=document.getElementById('mvCardBtn'); if(btn) btn.textContent='載入中 '+(c+1)+'/'+total+'…';
+    for(let t=0;t<2;t++){
+      try{
+        const res=await fetch('/api/batch?ids='+encodeURIComponent(part.join(',')),{signal:AbortSignal.timeout(45000)});
+        if(!res.ok) throw new Error('HTTP '+res.status);
+        Object.assign(MOVCARD,await res.json()); break;
+      }catch(e){ await new Promise(rs=>setTimeout(rs,3000)); }
+    }
+    if(xtab===dir && c%2===1) renderMovers(dir);
+  }
+  MOVCARDLOAD=false;
+  if(xtab===dir) renderMovers(dir);
+}
+function mvGoto(id){ const el=document.getElementById('mvc-'+id); if(el) el.scrollIntoView({block:'start',behavior:'smooth'}); }
+
+// ── 精選 3+5：規則（2026-12-15 使用者定案；數字皆系統自算）──
+const PK={SHORT_TGT:0.10,SWING_TGT:0.20,MIN_RR:2,MAX_STOP:0.12,MIN_STOP_S:0.03,MIN_STOP_W:0.03,
+  RISK:0.02,CAP_S:1.0,CAP_W:0.5,MAX_POS:5,MAX_RISK:0.10,ENTRY_MAX:0.08,WATCH_MAX:0.25,MIN_GROUP:4,
+  BRK_B20:10,BRK_DAYS:2,EXT_B20:15,EXT_DAYS:3,FIVE_MAX:40};
+// 這些分頁是「混合清單」不是族群 → 裡面的股票改用官方產業別分組
+const PK_MIXED=['媽媽的股票','Attica的股票','我的股票','股票期貨股','長線追蹤股'];
+let PKRES=null, PKBUSY=false, PKMSG='';
+const PKFIVE={};
+function pkPct(a,b){ return b?(a-b)/b*100:0; }
+function pkF(v){ return v==null||isNaN(v)?'—':Number(v).toFixed(2); }
+async function ensureMkt(){
+  if(typeof MKT!=='undefined' && MKT && MKT.__src!=='preview') return;
+  try{  // v7.9：先用自動計算
+    const r=await fetch('/api/market-calc',{signal:AbortSignal.timeout(90000)});
+    const j=await r.json();
+    if(j&&j.ok&&j.market&&(j.market['波段方向']||j.market['波段溫度'])){ MKT=j.market; MKT.__src='calc'; return; }
+  }catch(e){}
+  try{
+    const r=await fetch('/api/market-load',{signal:AbortSignal.timeout(20000)});
+    const j=await r.json();
+    if(j&&j.market){ MKT=JSON.parse(j.market); MKT.__src='cloud'; return; }
+  }catch(e){}
+  try{ const s=localStorage.getItem(MKT_KEY); if(s){ MKT=JSON.parse(s); MKT.__src='paste'; } }catch(e){}
+}
+function pkFeat(s){
+  const M=(MKT&&MKT['均線'])||{}, ix=(MKT&&MKT['收盤'])||0;
+  const p=s.price, pp=s.prev_price||p, p2=s.prev2_price||pp;
+  const d=s.daily||{}, w=s.weekly||{};
+  return {s:s,id:s.id,name:s.name||'',price:p,prev:pp,chg:pkPct(p,pp),up2:(p>pp&&pp>p2),
+    vr:s.vol_ratio||0,bbp:s.bb_pct||0,bb_up:s.bb_up,d:d.action||'空手',dd:d.days||0,w:w.action||'空手',
+    ma10:s.ma10,ma20:s.ma20,ma60:s.ma60d,m20up:s.ma20_dir==='up',m60up:s.ma60d_dir==='up',
+    b10:pkPct(p,s.ma10),b20:pkPct(p,s.ma20),
+    rs20:pkPct(p,s.ma20)-pkPct(ix,M.MA20||ix),nh:!!s.new_high_10,nl:!!s.new_low_10,
+    pos:'',wave_hi:null,wave_lo:null,wkenv:'',f_stop:null,f_basis:'',sup:[],res:[]};
+}
+function pkParseLv(txt){
+  const out=[], re=/([0-9.]+)（([^）]*)）/g; let m;
+  while((m=re.exec(txt||''))) out.push([parseFloat(m[1]),m[2]]);
+  return out;
+}
+function pkApplyFive(x,f){
+  if(!f||!f.ok) return x;
+  const fv=f.five||{}, wd=fv['波段方向']||'', cy=fv['撐壓']||'';
+  const NL=String.fromCharCode(10);
+  let m=wd.match(/位於(波段[高中低]檔)/); x.pos=m?m[1]:'';
+  m=wd.match(/波段高([0-9.]+)/); x.wave_hi=m?parseFloat(m[1]):null;
+  m=wd.match(/近低([0-9.]+)/); x.wave_lo=m?parseFloat(m[1]):null;
+  x.wkenv=(fv['交易計畫']||'').split(NL)[0].replace('週線環境：','').trim();
+  x.f_stop=(typeof f.stop==='number')?f.stop:null; x.f_basis=f.stop_basis||'五段式停損';
+  const parts=cy.split('壓力');
+  x.sup=cy.indexOf('支撐')>=0?pkParseLv(parts[0]):[]; x.res=parts.length>1?pkParseLv(parts.slice(1).join('壓力')):[];
+  return x;
+}
+// 量價口訣＋例外（門檻為系統自定）
+function pkRhyme(x){
+  const v=x.vr>=1.5?'量增':x.vr<=0.8?'量縮':'量平';
+  const lvl=(x.bbp>=80||x.pos==='波段高檔')?'高位':(x.bbp<=20||x.pos==='波段低檔')?'低位':'中位';
+  const pr=x.chg>0?'價升':x.chg<0?'價跌':'價平';
+  const up3=x.up2 && x.dd>=PK.EXT_DAYS && (x.d==='買進'||x.d==='持有');
+  const extended=x.b20>PK.EXT_B20||up3;
+  const crossUp=!!x.bb_up && x.price>x.bb_up && x.prev<=x.bb_up;
+  const breakout=(x.nh||crossUp) && v==='量增' && x.chg>0 && x.b20<=PK.BRK_B20 && x.dd<=PK.BRK_DAYS && (x.d==='買進'||x.d==='持有') && !extended;
+  const tags=[]; let hot=false;
+  if(breakout) tags.push('突破首根放量(可追)');
+  else if(v==='量增'&&lvl==='高位'){ if(extended) tags.push('高位放量要跑'); else { tags.push('放量偏熱(不追·不必跑)'); hot=true; } }
+  else if(v==='量縮'&&lvl==='高位') tags.push('高位無量要拿');
+  if(lvl==='低位'){ if(v==='量增') tags.push('低位放量要跟'); else if(v==='量縮') tags.push('低位無量要等'); }
+  let combo={'量增價升':'量增價升進場','量縮價升':'量縮價升持有','量平價跌':'量平價跌出局','量增價跌':'量增價跌離場'}[v+pr]||'';
+  if(combo==='量增價升進場'&&(extended||hot)) combo='';
+  if(combo) tags.push(combo);
+  const bull=tags.some(t=>['突破首根放量(可追)','低位放量要跟','量增價升進場'].includes(t));
+  const bear=tags.some(t=>['高位放量要跑','量平價跌出局','量增價跌離場'].includes(t));
+  return {vol:v,lvl:lvl,tags:tags,bull:bull,bear:bear,extended:extended,breakout:breakout,hot:hot};
+}
+function pkGroupStat(rows){
+  const n=rows.length, r=fn=>rows.filter(fn).length/n*100;
+  const med=a=>{ const b=a.slice().sort((p,q)=>p-q); const k=Math.floor(b.length/2); return b.length%2?b[k]:(b[k-1]+b[k])/2; };
+  return {n:n,above60:r(x=>x.price>=x.ma60),m60up:r(x=>x.m60up),dbull:r(x=>x.d==='買進'||x.d==='持有'),
+    wbull:r(x=>x.w==='買進'||x.w==='持有'),volup:r(x=>x.vr>=1.5&&x.chg>0),hl:r(x=>x.nh)-r(x=>x.nl),rs20:med(rows.map(x=>x.rs20))};
+}
+function pkScoreGroups(G){
+  const keys=Object.keys(G).sort((a,b)=>G[a].rs20-G[b].rs20);
+  keys.forEach((k,i)=>{ G[k].rs20_pr=keys.length>1?i/(keys.length-1)*100:50; });
+  keys.forEach(k=>{ const g=G[k];
+    g.score=Math.round((0.20*g.above60+0.15*g.m60up+0.20*g.rs20_pr+0.15*g.dbull+0.15*g.wbull+0.10*Math.min(g.volup*2,100)+0.05*Math.max(Math.min(g.hl+50,100),0))*10)/10;
+    g.tag=(g.score>=60&&g.above60>=50&&g.rs20>0)?'主流':(g.score<=35&&g.above60<=30)?'弱勢':'中性'; });
+  return keys.map(k=>[k,G[k]]).sort((a,b)=>b[1].score-a[1].score);
+}
+function pkRegime(){
+  const M=MKT||{}, wave=M['波段方向']||'', warns=M['警示']||[];
+  const oversold=warns.some(a=>String(a).indexOf('別追空')>=0||String(a).indexOf('超跌')>=0);
+  const stab=String(M['止穩']||'').indexOf('止穩訊號')>=0;
+  const rebound=String(M['K線']||'').indexOf('長下影')>=0 && JSON.stringify(M['量能']||'').indexOf('爆量')>=0;
+  if(wave==='偏多') return {regime:'多頭',nLS:3,nLW:5,size:1,shortSize:0.5,oversold:oversold,stab:stab,unlock:false};
+  if(wave==='偏空') return {regime:'空頭',nLS:rebound?1:0,nLW:0,size:rebound?0.3:0,shortSize:1,oversold:oversold,stab:stab,unlock:rebound};
+  return {regime:'盤整',nLS:2,nLW:3,size:0.5,shortSize:0.7,oversold:oversold,stab:stab,unlock:false};
+}
+// 結構撐壓：只用 前高前低＋均線＋爆量K棒（不用 Pivot Point）
+function pkLevels(x){
+  const L=[];
+  const add=(p,l)=>{ if(!p||isNaN(p)) return; const q=L.find(q=>Math.abs(q[0]-p)/p<0.003); if(q){ if(q[1].indexOf(l)<0) q[1]+='＋'+l; return; } L.push([Number(p),l]); };  // 同價位合併標籤
+  x.sup.concat(x.res).forEach(v=>add(v[0],v[1]));
+  add(x.ma10,'10日線'); add(x.ma20,'月線MA20'); add(x.ma60,'季線MA60');
+  add(x.wave_hi,'波段前高'); add(x.wave_lo,'波段前低');
+  if(x.f_stop!=null && x.f_basis.indexOf('備援')<0 && x.f_basis.indexOf('%')<0) add(x.f_stop,'五段式停損·'+x.f_basis);
+  return L;
+}
+function pkMinor(lv,style){ return lv[1].split('＋').every(p=>p.indexOf('5日線')===0 || (style==='波段' && p.indexOf('10日線')===0)); }  // 全是次要均線才算次要
+function pkTry(side,style,x,e){
+  const L=pkLevels(x).filter(lv=>!pkMinor(lv,style));
+  const mind=style==='短線'?PK.MIN_STOP_S:PK.MIN_STOP_W, maxd=PK.MAX_STOP;
+  let stop,tgt,blocker,reward,risk,red=null;
+  if(side==='多'){
+    const c=L.filter(lv=>lv[0]<e && (e-lv[0])/e>=mind && (e-lv[0])/e<=maxd && !(style==='波段' && x.ma20<e && lv[0]>x.ma20*0.999)).sort((a,b)=>b[0]-a[0]);
+    const pref=style==='波段'?c.filter(lv=>Math.abs(lv[0]-x.ma60)/x.ma60<0.003):[];
+    stop=(pref.length?pref:c)[0];
+    if(!stop) return {ok:false,reason:'停損距離>12%或無結構支撐，不採用'};
+    tgt=style==='短線'?e*(1+PK.SHORT_TGT):Math.max(e*(1+PK.SWING_TGT),x.wave_hi||0);
+    blocker=L.filter(lv=>lv[0]>e*1.01&&lv[0]<tgt).sort((a,b)=>a[0]-b[0])[0];
+    reward=(blocker?blocker[0]:tgt)-e; risk=e-stop[0];
+    if(style==='波段'&&x.ma20<e) red=x.ma20;
+  } else {
+    const c=L.filter(lv=>lv[0]>e && (lv[0]-e)/e>=mind && (lv[0]-e)/e<=maxd && !(style==='波段' && x.ma20>e && lv[0]<x.ma20*1.001)).sort((a,b)=>a[0]-b[0]);
+    const pref=style==='波段'?c.filter(lv=>Math.abs(lv[0]-x.ma60)/x.ma60<0.003):[];
+    stop=(pref.length?pref:c)[0];
+    if(!stop) return {ok:false,reason:'停損距離>12%或無結構壓力，不採用'};
+    tgt=style==='短線'?e*(1-PK.SHORT_TGT):Math.min(e*(1-PK.SWING_TGT),x.wave_lo||1e12);
+    blocker=L.filter(lv=>lv[0]<e*0.99&&lv[0]>tgt).sort((a,b)=>b[0]-a[0])[0];
+    reward=e-(blocker?blocker[0]:tgt); risk=stop[0]-e;
+    if(style==='波段'&&x.ma20>e) red=x.ma20;
+  }
+  const rr=risk>0?reward/risk:0, dist=risk/e;
+  const cap=dist?Math.min(PK.RISK/dist, style==='短線'?PK.CAP_S:PK.CAP_W):0;
+  return {ok:rr>=PK.MIN_RR,entry:e,target:tgt,stop:stop[0],basis:stop[1],rr:rr,blocker:blocker||null,dist:dist,cap:cap,red:red,
+    reason:rr>=PK.MIN_RR?'':(blocker?'目標前有'+blocker[1]+' '+pkF(blocker[0])+'擋著，風報比 '+rr.toFixed(1)+'<2':'風報比 '+rr.toFixed(1)+'<2')};
+}
+function pkEntries(side,style,x,eNow,allowNow){
+  const L=pkLevels(x).filter(lv=>!pkMinor(lv,style));
+  const alt=side==='多'
+    ? L.filter(lv=>(eNow-lv[0])/eNow>=0.02).sort((a,b)=>b[0]-a[0]).slice(0,3)
+    : L.filter(lv=>(lv[0]-eNow)/eNow>=0.02).sort((a,b)=>a[0]-b[0]).slice(0,3);
+  const lab=lv=>lv[1].split('，')[0];
+  return (allowNow?[[eNow,'現價可進']]:[]).concat(alt.map(lv=>[lv[0],side==='多'?'等回踩'+lab(lv)+' '+pkF(lv[0])+'再接':'等反彈'+lab(lv)+' '+pkF(lv[0])+'再空']));
+}
+function pkPlan(side,style,x,ents){
+  let last={ok:false,reason:'無可用進場價'};
+  for(const [e,st] of ents){ const p=pkTry(side,style,x,e); if(p.ok){ p.status=st; return p; } last=p; }
+  return last;
+}
+// 預篩（只用批次資料），找出要抓五段式的候選
+function pkPre(xs,gscore,main){
+  const C={ls:[],lw:[],ss:[],sw:[],watch:[]};
+  xs.forEach(x=>{
+    const rh=pkRhyme(x), inMain=main.includes(x.grp), weak=(gscore[x.grp]!=null&&gscore[x.grp]<=35);
+    if(inMain){
+      const fresh=(x.d==='買進'&&x.dd<=3)||rh.breakout;
+      if(fresh&&x.w!=='賣出'&&x.price>=x.ma20&&x.m20up&&x.price>=x.ma60&&rh.bull&&!rh.bear&&!rh.hot&&((x.b10<=8&&x.b20<=10&&x.bbp<95)||rh.breakout)) C.ls.push(x);
+      if((x.w==='買進'||x.w==='持有')&&x.ma20>x.ma60&&x.m20up&&x.m60up&&x.price>x.ma60&&x.d!=='賣出'&&!rh.bear&&!rh.hot&&x.b20>=-2&&x.b20<=8) C.lw.push(x);
+      if(x.price>x.ma20&&x.ma20>x.ma60&&x.m20up&&(x.w==='買進'||x.w==='持有')&&(x.b20>8||x.b10>8||rh.hot||rh.extended)) C.watch.push(x);
+    }
+    if(weak&&!rh.bull){
+      const sc=(100-gscore[x.grp])-1.5*x.rs20+(rh.bear?10:0);
+      if(x.price<x.ma20&&!x.m20up&&x.price<x.ma60&&(x.d==='賣出'||x.d==='空手')) C.ss.push([sc,x]);
+      if(x.w==='賣出'&&!x.m60up&&x.price<x.ma60&&x.ma20<x.ma60) C.sw.push([sc,x]);
+    }
+  });
+  C.ss=C.ss.sort((a,b)=>b[0]-a[0]).slice(0,12).map(v=>v[1]);
+  C.sw=C.sw.sort((a,b)=>b[0]-a[0]).slice(0,12).map(v=>v[1]);
+  C.watch=C.watch.sort((a,b)=>(gscore[b.grp]+b.rs20)-(gscore[a.grp]+a.rs20)).slice(0,10);
+  return C;
+}
+async function pkFetchFive(ids){
+  const need=ids.filter(id=>!PKFIVE[id]).slice(0,PK.FIVE_MAX);
+  let done=0;
+  const one=async id=>{
+    const x=PKX[id];
+    for(let t=0;t<2;t++){
+      try{
+        const r=await fetch('/api/five?id='+encodeURIComponent(id)+'&name='+encodeURIComponent((x&&x.name)||''),{signal:AbortSignal.timeout(30000)});
+        const j=await r.json(); if(j&&j.ok){ PKFIVE[id]=j; break; }
+      }catch(e){ await new Promise(rs=>setTimeout(rs,2000)); }
+    }
+    done++; PKMSG='抓候選股五段式（撐壓、前高前低）'+done+'/'+need.length+'…'; if(xtab==='picks') renderPicks();
+  };
+  const q=need.slice();
+  const workers=[0,1,2].map(async()=>{ while(q.length){ await one(q.shift()); } });
+  await Promise.all(workers);
+}
+let PKX={};
+// 名額：同時最多 5 筆、總風險 ≤10%（現價可進優先，其次依排名）；部位＝上限×大盤係數
+function pkSlots(picks,reg){
+  let slots=0, riskSum=0;
+  picks.forEach(r=>{
+    const longBlocked=r.side==='多' && ((r.style==='短線'&&reg.nLS===0)||(r.style==='波段'&&reg.nLW===0));
+    const fac=r.side==='空'?reg.shortSize:(reg.size||0);
+    r.pos=longBlocked?0:r.cap*fac; r.risk=r.pos*r.dist; r.blocked=longBlocked;
+  });
+  picks.slice().sort((a,b)=>((b.status==='現價可進')-(a.status==='現價可進'))||(b.rank-a.rank)).forEach(r=>{
+    if(r.blocked){ r.slot='大盤未放行（預演）'; return; }
+    if(slots<PK.MAX_POS && riskSum+r.risk<=PK.MAX_RISK+1e-9){ slots++; riskSum+=r.risk; r.slot='名額 '+slots+'/5'; }
+    else r.slot='超出名額（備選）';
+  });
+  return {slots:slots,riskSum:riskSum};
+}
+async function runPicks(){
+  if(PKBUSY) return;
+  syncLatest();
+  const seen={}, all=[];
+  groups.forEach(g=>(g.stocks||[]).forEach(s=>{ if(s&&s.id&&s.daily&&s.price&&!seen[s.id]){ seen[s.id]=1; all.push(s); } }));
+  if(!all.length){ PKMSG='尚無掃描資料——請先到自選群組掃描（或載雲端）一次'; renderPicks(); return; }
+  PKBUSY=true; PKMSG='讀取大盤資料…'; renderPicks();
+  await ensureMkt();
+  if(!INDMAP){ PKMSG='讀取產業別…'; renderPicks(); await loadIndustry(); }
+  const T=all.reduce((a,s)=>String(s.data_date||'')>a?String(s.data_date||''):a,'');
+  const xs=[]; PKX={};
+  all.forEach(s=>{
+    if(String(s.data_date||'')!==T || /^00/.test(s.id)) return;
+    const x=pkFeat(s);
+    const sec=groups.filter(g=>!PK_MIXED.includes(g.name) && g.name.indexOf('自選群組')!==0 && (g.stocks||[]).some(t=>t.id===s.id)).map(g=>g.name);
+    x.grp=sec.length?sec[0]:((INDMAP&&INDMAP[s.id])||'未分類');
+    xs.push(x); PKX[x.id]=x;
+  });
+  const by={}; xs.forEach(x=>{ (by[x.grp]=by[x.grp]||[]).push(x); });
+  const G={}; Object.keys(by).forEach(k=>{ if(by[k].length>=PK.MIN_GROUP && k!=='未分類') G[k]=pkGroupStat(by[k]); });
+  const ranked=pkScoreGroups(G), gscore={}; ranked.forEach(([k,g])=>gscore[k]=g.score);
+  const reg=pkRegime();
+  const main=ranked.filter(v=>v[1].tag==='主流').slice(0,2).map(v=>v[0]);
+  const C=pkPre(xs,gscore,main);
+  const ids=[...new Set([].concat(C.ls,C.lw,C.ss,C.sw,C.watch).map(x=>x.id))];
+  PKMSG='抓候選股五段式 0/'+ids.length+'…'; renderPicks();
+  await pkFetchFive(ids);
+  const picks=[], watch=[];
+  const mk=(x,side,style,ents,extra)=>{
+    const p=pkPlan(side,style,x,ents); if(!p.ok) return null;
+    return Object.assign({x:x,side:side,style:style,away:Math.abs(p.entry-x.price)/x.price},p,extra||{});
+  };
+  const used=new Set();
+  const take=(arr,n,lab)=>{ arr.sort((a,b)=>b.rank-a.rank); let k=0;
+    arr.forEach(r=>{ if(used.has(r.x.id)) return;
+      if(r.away>PK.ENTRY_MAX){ watch.push(Object.assign(r,{why2:'進場價離現價 '+(r.away*100).toFixed(1)+'%（>8%）'})); used.add(r.x.id); return; }
+      if(k<n){ picks.push(r); used.add(r.x.id); k++; } }); };
+  // 多方短線
+  const ls=[]; C.ls.forEach(x=>{ pkApplyFive(x,PKFIVE[x.id]); x.rh=pkRhyme(x); if(!x.rh.bull||x.rh.bear||x.rh.hot) return;
+    const r=mk(x,'多','短線',pkEntries('多','短線',x,x.price,true)); if(r){ r.rank=gscore[x.grp]+2*x.rs20+10*Math.min(x.vr,3)-(r.status==='現價可進'?0:15); ls.push(r);} });
+  take(ls,3);
+  const lw=[]; C.lw.forEach(x=>{ pkApplyFive(x,PKFIVE[x.id]); x.rh=pkRhyme(x); if(!(x.wkenv==='續強'||x.wkenv==='')||x.rh.bear||x.rh.hot) return;
+    const r=mk(x,'多','波段',pkEntries('多','波段',x,x.price,true)); if(r){ r.rank=gscore[x.grp]+2*x.rs20+(x.wkenv==='續強'?10:0)-(r.status==='現價可進'?0:15); lw.push(r);} });
+  take(lw,5);
+  // 空方：大盤有超跌警示 → 不追空，只給等反彈進場價
+  const shortEnt=(x,style)=>{
+    const low=x.rh.lvl==='低位', e=x.price;
+    const nearRes=pkLevels(x).filter(lv=>!pkMinor(lv,style)).some(lv=>lv[0]>e&&(lv[0]-e)/e<=0.02);
+    const nowOk=style==='短線'?(((!reg.oversold)&&(!low)&&x.rh.bear)||nearRes):((e>=x.ma20*0.97)||(!reg.oversold&&!low&&x.d==='賣出'));
+    let ents=pkEntries('空',style,x,e,nowOk);
+    if(style==='波段'&&!nowOk&&x.ma20>e*1.02) ents=[[x.ma20*0.99,'等反彈到月線MA20 '+pkF(x.ma20)+'下緣再空']].concat(ents);
+    return ents;
+  };
+  const ss=[]; C.ss.forEach(x=>{ pkApplyFive(x,PKFIVE[x.id]); x.rh=pkRhyme(x); if(x.rh.bull) return;
+    const r=mk(x,'空','短線',shortEnt(x,'短線')); if(r){ r.rank=(100-gscore[x.grp])-1.5*x.rs20+(x.rh.bear?10:0)+(x.wkenv==='續弱'?8:0)-100*Math.max((r.entry-x.price)/x.price,0); ss.push(r);} });
+  take(ss,3);
+  const sw=[]; C.sw.forEach(x=>{ pkApplyFive(x,PKFIVE[x.id]); x.rh=pkRhyme(x); if(x.rh.bull) return;
+    const r=mk(x,'空','波段',shortEnt(x,'波段')); if(r){ r.rank=(100-gscore[x.grp])-1.5*x.rs20+(x.rh.bear?10:0)+(x.wkenv==='續弱'?8:0)-100*Math.max((r.entry-x.price)/x.price,0); sw.push(r);} });
+  take(sw,5);
+  // 主流太熱 → 等回檔
+  C.watch.forEach(x=>{ if(used.has(x.id)) return; pkApplyFive(x,PKFIVE[x.id]); x.rh=pkRhyme(x);
+    let a=pkPlan('多','短線',x,pkEntries('多','短線',x,x.price,false)), b=pkPlan('多','波段',x,pkEntries('多','波段',x,x.price,false));
+    const far=p=>p.ok&&(x.price-p.entry)/x.price>PK.WATCH_MAX;
+    if(far(a)) a={ok:false,reason:'回檔>25%，不列'}; if(far(b)) b={ok:false,reason:'回檔>25%，不列'};
+    if(a.ok||b.ok) watch.push({x:x,hot:true,a:a,b:b,why2:'主流股太熱（乖離20 '+x.b20.toFixed(1)+'%），等回檔'}); });
+  const SL=pkSlots(picks,reg), slots=SL.slots, riskSum=SL.riskSum;
+  PKRES={t:ts(),T:T,mdate:(MKT&&MKT['日期'])||'',mclose:(MKT&&MKT['收盤'])||'',reg:reg,ranked:ranked,main:main,
+    weak:ranked.filter(v=>v[1].score<=35).map(v=>v[0]),picks:picks,watch:watch,n:xs.length,nall:all.length,riskSum:riskSum,slots:slots,
+    unc:xs.filter(x=>x.grp==='未分類').length};
+  PKBUSY=false; PKMSG='';
+  renderPicks();
+}
+function renderPicks(){
+  const m=document.getElementById('main');
+  let h='<div class="grp-bar"><div class="x-title">🎯 精選 3+5（短線 3、波段 5；多空都列）</div>'
+    +'<button class="scan-btn" onclick="runPicks()"'+(PKBUSY?' disabled':'')+'>'+(PKBUSY?'計算中…':'⚡ 計算')+'</button></div>';
+  h+='<div class="x-note">用你自選群組已掃描的資料＋大盤分析計算；候選股會再抓五段式（撐壓、前高前低、爆量K）。<b>所有價位、分數、風報比、部位都是系統自動計算，不是保證。</b></div>';
+  if(PKMSG) h+='<div class="loading">'+PKMSG+'</div>';
+  const R=PKRES;
+  if(!R){ if(!PKMSG) h+='<div class="empty">按右上「⚡ 計算」開始（約 30～90 秒）</div>'; m.innerHTML=h; return; }
+  const M=MKT||{}, sig=M['收盤價訊號']||{}, reg=R.reg;
+  const stale=R.mdate&&R.T&&R.mdate!==R.T?'<span style="color:#ff9f0a">⚠ 日期不同：'+(R.mdate<R.T?'大盤資料較舊':'個股資料較舊')+'</span>':'兩邊同日';
+  h+='<div class="pk-box">計算時間 '+R.t+'<br>大盤資料日 <b>'+(R.mdate||'—')+'</b>（收盤 '+(R.mclose||'—')+'）／個股資料日 <b>'+(R.T||'—')+'</b>（'+R.n+' 檔）　'+stale+'</div>';
+  h+='<div class="x-sec">一、大盤濾網</div><div class="pk-box">盤勢 <b>'+reg.regime+'</b>｜波段方向 '+(M['波段方向']||'—')+'｜日線 '+(sig['日線']||'—')+'、週線 '+(sig['週線']||'—')
+    +'<br>做多名額：短線 '+reg.nLS+'、波段 '+reg.nLW+'（部位係數 '+Math.round(reg.size*100)+'%）'
+    +'<br>做空：'+(reg.oversold?'大盤有「超跌・別追空」警示 → 不追空，只列「等反彈到壓力再空」':'可現價進場（仍須通過風報比）')
+    +'<br>解鎖做多（爆量長下影線）：'+(reg.unlock?'已出現':'未出現')+'；系統止穩旗標：'+(reg.stab?'亮':'未亮')
+    +'<br>持倉上限：同時最多 5 筆、總風險 ≤10%（每筆最多賠總資金 2%）。目前名單佔用 '+R.slots+' 筆、風險 '+(R.riskSum*100).toFixed(1)+'%</div>';
+  h+='<div class="x-sec">二、族群排行（系統自算 0～100）</div><div class="pk-wrap"><table class="pk-t" style="min-width:620px"><tr><th>族群</th><th>檔數</th><th>分數</th><th>判定</th><th>站上季線</th><th>季線上揚</th><th>日多</th><th>週多</th><th>量增價升</th><th>RS20</th></tr>'
+    +R.ranked.map(([k,g])=>'<tr><td>'+k+'</td><td>'+g.n+'</td><td><b>'+g.score+'</b></td><td style="color:'+(g.tag==='主流'?'#ff453a':g.tag==='弱勢'?'#30d158':'#9fb6cc')+'">'+g.tag+'</td><td>'+Math.round(g.above60)+'%</td><td>'+Math.round(g.m60up)+'%</td><td>'+Math.round(g.dbull)+'%</td><td>'+Math.round(g.wbull)+'%</td><td>'+Math.round(g.volup)+'%</td><td>'+(g.rs20>=0?'+':'')+g.rs20.toFixed(1)+'</td></tr>').join('')
+    +'</table></div><div class="x-note">主流：'+(R.main.join('、')||'（無）')+'；弱勢（放空池）：'+(R.weak.join('、')||'（無）')+(R.unc?'；另有 '+R.unc+' 檔查不到產業別，不參與評分':'')+'</div>';
+  h+='<div class="x-sec">三、精選表</div>';
+  if(!R.picks.length) h+='<div class="empty">今天沒有同時通過「結構停損≤12%、風報比≥2、進場價離現價≤8%」的標的（寧缺勿濫）</div>';
+  else h+='<div class="pk-wrap"><table class="pk-t"><tr><th>代號</th><th>名稱</th><th>族群</th><th>短線/波段</th><th>多/空</th><th>狀態</th><th>進場</th><th>目標</th><th>停損</th><th>停損依據</th><th>風報比</th><th>部位上限%</th><th>名額</th><th>口訣</th><th>理由</th></tr>'
+    +R.picks.map(r=>{ const x=r.x, col=r.side==='多'?'#ff453a':'#30d158';
+      const why='族群「'+x.grp+'」；RS20 '+(x.rs20>=0?'+':'')+x.rs20.toFixed(1)+'；量比 '+x.vr+'；乖離20 '+x.b20.toFixed(1)+'%；週線'+x.w+(x.wkenv?'('+x.wkenv+')':'')
+        +(r.blocker?'；目標前有'+r.blocker[1]+' '+pkF(r.blocker[0]):'')
+        +(r.style==='波段'?(r.side==='多'?'；收盤破月線 '+pkF(x.ma20)+' 賣一半、破季線 '+pkF(x.ma60)+' 全出':'；收盤站上月線 '+pkF(x.ma20)+' 回補一半、站上季線 '+pkF(x.ma60)+' 全補'):'')
+        +(x.rh.lvl==='低位'&&r.side==='多'?'；低檔鈍化：不因賣出訊號／布林下軌單獨出場，只看結構停損收盤跌破':'')
+        +(x.rh.lvl==='低位'&&r.side==='空'?'；低位不追空，等反彈':'');
+      return '<tr><td class="dm-id">'+x.id+'</td><td>'+x.name+'</td><td>'+x.grp+'</td><td>'+r.style+'</td><td style="color:'+col+';font-weight:800">'+r.side+'</td><td>'+r.status+(r.status!=='現價可進'?'（現價'+((r.entry-x.price)/x.price*100>=0?'+':'')+((r.entry-x.price)/x.price*100).toFixed(1)+'%）':'')+'</td>'
+        +'<td>'+pkF(r.entry)+'</td><td>'+pkF(r.target)+'</td><td>'+pkF(r.stop)+'（'+(r.dist*100).toFixed(1)+'%）</td><td>'+r.basis+'</td><td>'+r.rr.toFixed(1)+'</td><td>'+(r.blocked?'0（未放行）':(r.pos*100).toFixed(0)+'%')+'</td><td>'+r.slot+'</td><td>'+(x.rh.tags.join('、')||x.rh.vol)+'</td><td class="why">'+why+'</td></tr>'; }).join('')+'</table></div>';
+  h+='<div class="x-note">部位上限＝每筆最多賠總資金 2% ÷ 停損距離；短線（重倉）最多 100%、波段（半倉）取 50% 與 2%÷停損 的較小者。空方（融券／個股期貨）實際可下單量以券商保證金規定為準。停損一律以「收盤」跌破／站上為準。</div>';
+  h+='<div class="x-sec">四、觀察名單</div>';
+  if(!R.watch.length) h+='<div class="empty">無</div>';
+  else h+='<div class="pk-wrap"><table class="pk-t" style="min-width:760px"><tr><th>代號</th><th>名稱</th><th>族群</th><th>現價</th><th>原因</th><th>口訣</th><th>參考計畫（系統自算）</th></tr>'
+    +R.watch.map(r=>{ const x=r.x;
+      const g=(lab,p)=>p&&p.ok?lab+'：進 '+pkF(p.entry)+'（現價'+((p.entry-x.price)/x.price*100).toFixed(0)+'%）目標 '+pkF(p.target)+' 停損 '+pkF(p.stop)+'（'+p.basis+'）RR '+p.rr.toFixed(1):(p?lab+'：—（'+(p.reason||'')+'）':'');
+      const plan=r.hot?g('短線',r.a)+'<br>'+g('波段',r.b):(r.style+r.side+'：進 '+pkF(r.entry)+' 目標 '+pkF(r.target)+' 停損 '+pkF(r.stop)+'（'+r.basis+'）RR '+r.rr.toFixed(1));
+      return '<tr><td class="dm-id">'+x.id+'</td><td>'+x.name+'</td><td>'+x.grp+'</td><td>'+pkF(x.price)+'</td><td>'+r.why2+'</td><td>'+((x.rh&&x.rh.tags.join('、'))||'')+'</td><td class="why">'+plan+'</td></tr>'; }).join('')+'</table></div>';
+  h+='<div class="x-note">規則：撐壓只用前高前低＋均線＋爆量K棒（不用 Pivot Point）；停損＝結構位且距離≤12%；風報比≥2，不足就改「等回踩支撐再接／等反彈壓力再空」；進場價離現價>8% 改列觀察。量價口訣例外：突破首根放量（量比≥1.5、創10日新高或突破布林上軌、訊號≤2天、乖離20≤10%）可追；乖離20>15% 或連漲≥3天的爆量才算「高位放量要跑」（門檻為系統自定）。</div>';
+  m.innerHTML=h;
 }
 
 render();
@@ -5587,6 +6963,284 @@ def api_five():
         return _no_cache(jsonify(_clean({"ok": True, **res})))
     except Exception as e:
         return _no_cache(jsonify({"ok": False, "error": str(e)}))
+
+
+
+# ════════════════════════════════════════════════════════════════════
+# v7.8：今日漲幅／跌幅前50（全市場：上市＋上櫃普通股）＋ 產業別對照
+#   資料來源（官方盤後快照，一次抓全市場，不逐檔下載）：
+#     上市：證交所 OpenAPI STOCK_DAY_ALL（備援：MI_INDEX ALLBUT0999）
+#     上櫃：櫃買中心 上櫃股票每日收盤行情 JSON（備援：櫃買 OpenAPI daily_close_quotes）
+#     產業別：上市＝證交所 OpenAPI t187ap03_L；上櫃＝ISIN 一覽表 strMode=4（背景抓取），快取 24 小時
+#   只讀取、不寫入任何資料；結果快取 10 分鐘
+# ════════════════════════════════════════════════════════════════════
+import re as _re
+import threading as _threading
+from concurrent.futures import ThreadPoolExecutor as _MvTPE
+
+_MV_UA = {'User-Agent': 'Mozilla/5.0 (ga-stock movers)'}
+_MV = {'t': 0.0, 'data': None}
+_MV_LOCK = _threading.Lock()
+_MV_TTL = 600
+_IND = {'t': 0.0, 'data': None}
+_IND_LOCK = _threading.Lock()
+_IND_TTL = 86400
+
+
+def _mv_num(v):
+    """'1,234.50'、'+0.12'、'-0.5'、' 0.00 ' → float；'--'、'---'、'X'、空白 → None"""
+    try:
+        s = str(v).replace(',', '').replace('+', '').strip()
+        if s in ('', '-', '--', '---', '----', 'X', 'NaN', 'nan', 'None'):
+            return None
+        return float(s)
+    except Exception:
+        return None
+
+
+def _mv_roc(s):
+    """民國日期 '1151214' / '115/12/14' / 西元 '20261214' → '2026-12-14'"""
+    s = str(s or '').strip()
+    try:
+        if '/' in s:
+            p = s.split('/')
+            y = int(p[0]); y = y + 1911 if y < 1911 else y
+            return '%04d-%02d-%02d' % (y, int(p[1]), int(p[2]))
+        d = _re.sub(r'\D', '', s)
+        if len(d) == 7:
+            return '%04d-%s-%s' % (int(d[:3]) + 1911, d[3:5], d[5:7])
+        if len(d) == 8:
+            return '%s-%s-%s' % (d[:4], d[4:6], d[6:8])
+    except Exception:
+        pass
+    return ''
+
+
+def _mv_common(code):
+    """普通股：4 位數字、不以 0 開頭（排除 ETF 00xx、權證、ETN、特別股等）"""
+    return bool(_re.fullmatch(r'[1-9]\d{3}', str(code or '').strip()))
+
+
+def _mv_twse():
+    try:
+        r = http_requests.get('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL', headers=_MV_UA, timeout=15)
+        out, date = [], ''
+        for x in r.json():
+            code = str(x.get('Code', '')).strip()
+            if not _mv_common(code):
+                continue
+            c, ch, v = _mv_num(x.get('ClosingPrice')), _mv_num(x.get('Change')), _mv_num(x.get('TradeVolume'))
+            if c is None or ch is None:
+                continue
+            date = date or _mv_roc(x.get('Date'))
+            out.append({'id': code, 'name': str(x.get('Name', '')).strip(), 'market': '上市',
+                        'close': c, 'change': ch, 'shares': v or 0})
+        if out:
+            return out, date, '證交所 OpenAPI STOCK_DAY_ALL'
+    except Exception:
+        pass
+    try:
+        r = http_requests.get('https://www.twse.com.tw/exchangeReport/MI_INDEX',
+                              params={'response': 'json', 'type': 'ALLBUT0999'}, headers=_MV_UA, timeout=20)
+        j = r.json()
+        date = _mv_roc(j.get('date'))
+        tbl = next(t for t in j.get('tables', []) if '每日收盤行情' in str(t.get('title', '')))
+        ix = {k.strip(): i for i, k in enumerate(tbl['fields'])}
+        out = []
+        for row in tbl['data']:
+            code = str(row[ix['證券代號']]).strip()
+            if not _mv_common(code):
+                continue
+            c, diff = _mv_num(row[ix['收盤價']]), _mv_num(row[ix['漲跌價差']])
+            if c is None or diff is None:
+                continue
+            sign = -1 if '-' in str(row[ix['漲跌(+/-)']]) else 1
+            out.append({'id': code, 'name': str(row[ix['證券名稱']]).strip(), 'market': '上市',
+                        'close': c, 'change': sign * diff, 'shares': _mv_num(row[ix['成交股數']]) or 0})
+        return out, date, '證交所 MI_INDEX'
+    except Exception:
+        return [], '', ''
+
+
+def _mv_tpex():
+    try:
+        r = http_requests.get('https://www.tpex.org.tw/web/stock/aftertrading/otc_quotes_no1430/stk_wn1430_result.php',
+                              params={'l': 'zh-tw', 'o': 'json', 'se': 'EW'}, headers=_MV_UA, timeout=20)
+        t = r.json()['tables'][0]
+        ix = {str(k).strip(): i for i, k in enumerate(t['fields'])}
+        date = _mv_roc(t.get('date'))
+        out = []
+        for row in t['data']:
+            code = str(row[ix['代號']]).strip()
+            if not _mv_common(code):
+                continue
+            c, ch = _mv_num(row[ix['收盤']]), _mv_num(row[ix['漲跌']])
+            if c is None or ch is None:
+                continue
+            out.append({'id': code, 'name': str(row[ix['名稱']]).strip(), 'market': '上櫃',
+                        'close': c, 'change': ch, 'shares': _mv_num(row[ix['成交股數']]) or 0})
+        if out:
+            return out, date, '櫃買中心 上櫃每日收盤行情'
+    except Exception:
+        pass
+    try:
+        r = http_requests.get('https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes', headers=_MV_UA, timeout=25)
+        out, date = [], ''
+        for x in r.json():
+            code = str(x.get('SecuritiesCompanyCode', '')).strip()
+            if not _mv_common(code):
+                continue
+            c, ch = _mv_num(x.get('Close')), _mv_num(x.get('Change'))
+            if c is None or ch is None:
+                continue
+            date = date or _mv_roc(x.get('Date'))
+            out.append({'id': code, 'name': str(x.get('CompanyName', '')).strip(), 'market': '上櫃',
+                        'close': c, 'change': ch, 'shares': _mv_num(x.get('TradingShares')) or 0})
+        return out, date, '櫃買中心 OpenAPI'
+    except Exception:
+        return [], '', ''
+
+
+def _mv_universe(force=False):
+    with _MV_LOCK:
+        if not force and _MV['data'] and time.time() - _MV['t'] < _MV_TTL:
+            return _MV['data']
+    with _MvTPE(max_workers=2) as ex:
+        f1, f2 = ex.submit(_mv_twse), ex.submit(_mv_tpex)
+        tw, tp = f1.result(), f2.result()
+    rows = []
+    for x in tw[0] + tp[0]:
+        prev = x['close'] - x['change']
+        if x['close'] <= 0 or prev <= 0 or not x['shares']:
+            continue          # 沒成交、沒有昨收 → 不列
+        pct = round(x['change'] / prev * 100, 2)
+        x.update(prev=round(prev, 2), pct=pct, vol=int(round(x['shares'] / 1000.0)))
+        x['limit'] = '漲停' if pct >= 9.5 else ('跌停' if pct <= -9.5 else '')   # 依 ±9.5% 估計
+        rows.append(x)
+    data = {'rows': rows, 'date_twse': tw[1], 'date_tpex': tp[1], 'src_twse': tw[2], 'src_tpex': tp[2], 't': time.time()}
+    if rows:
+        with _MV_LOCK:
+            _MV['data'], _MV['t'] = data, data['t']
+    return data
+
+
+_TWSE_IND_NAME = {'01': '水泥工業', '02': '食品工業', '03': '塑膠工業', '04': '紡織纖維', '05': '電機機械', '06': '電器電纜',
+    '08': '玻璃陶瓷', '09': '造紙工業', '10': '鋼鐵工業', '11': '橡膠工業', '12': '汽車工業', '14': '建材營造業', '15': '航運業',
+    '16': '觀光餐旅', '17': '金融保險業', '18': '貿易百貨業', '19': '綜合', '20': '其他業', '21': '化學工業', '22': '生技醫療業',
+    '23': '油電燃氣業', '24': '半導體業', '25': '電腦及週邊設備業', '26': '光電業', '27': '通信網路業', '28': '電子零組件業',
+    '29': '電子通路業', '30': '資訊服務業', '31': '其他電子業', '32': '文化創意業', '33': '農業科技業', '35': '綠能環保',
+    '36': '數位雲端', '37': '運動休閒', '38': '居家生活'}
+
+
+def _ind_twse():
+    # 上市：證交所 OpenAPI 公司基本資料（產業別代碼）
+    try:
+        r = http_requests.get('https://openapi.twse.com.tw/v1/opendata/t187ap03_L', headers=_MV_UA, timeout=20)
+        return {str(c.get('公司代號', '')).strip(): _TWSE_IND_NAME.get(str(c.get('產業別', '')).strip(), '其他')
+                for c in r.json() if _mv_common(c.get('公司代號', ''))}
+    except Exception:
+        return _ind_isin(2)
+
+
+def _ind_isin(mode):
+    # ISIN 一覽表（上櫃 strMode=4；上市備援 strMode=2）。網站偶爾會擋頻繁存取 → 抓不到就回空
+    try:
+        r = http_requests.get('https://isin.twse.com.tw/isin/C_public.jsp', params={'strMode': mode}, headers=_MV_UA, timeout=25)
+        t = r.content.decode('cp950', errors='ignore')
+        pat = _re.compile(r'<td bgcolor=#FAFAD2>(\d{4})\u3000([^<]*)</td><td bgcolor=#FAFAD2>[^<]*</td>'
+                          r'<td bgcolor=#FAFAD2>[^<]*</td><td bgcolor=#FAFAD2>[^<]*</td>'
+                          r'<td bgcolor=#FAFAD2>([^<]*)</td><td bgcolor=#FAFAD2>(ES[^<]*)</td>')
+        return {m.group(1): m.group(3).strip() for m in pat.finditer(t)}
+    except Exception:
+        return {}
+
+
+def _ind_load():
+    try:
+        with _MvTPE(max_workers=2) as ex:
+            a, b = ex.submit(_ind_twse), ex.submit(_ind_isin, 4)
+            tw, otc = a.result(), b.result()
+        if not otc:                      # ISIN 偶爾擋頻繁存取 → 等 3 秒再試一次
+            time.sleep(3)
+            otc = _ind_isin(4)
+        m = dict(tw); m.update(otc)
+        if m:
+            with _IND_LOCK:
+                _IND['data'] = m
+                # 上櫃沒抓到 → 30 分鐘後再重抓；都有 → 快取 24 小時
+                _IND['t'] = time.time() if otc else time.time() - _IND_TTL + 1800
+    finally:
+        _IND['loading'] = False
+
+
+def _ind_map(wait=20):
+    """背景執行緒抓產業別（避免單一請求超過 Render 30 秒限制）；最多等 wait 秒"""
+    with _IND_LOCK:
+        if _IND['data'] and time.time() - _IND['t'] < _IND_TTL:
+            return _IND['data'], False
+        if not _IND.get('loading'):
+            _IND['loading'] = True
+            _IND['th'] = _threading.Thread(target=_ind_load, daemon=True)
+            _IND['th'].start()
+        th = _IND['th']
+    th.join(timeout=wait)
+    return (_IND['data'] or {}), bool(_IND.get('loading'))
+
+
+@app.route('/api/movers', methods=['GET'])
+def api_movers():
+    # 今日漲幅／跌幅前 N（預設 50）：?dir=up|down&n=50&minvol=0（成交量門檻，單位張）
+    d = (request.args.get('dir') or 'up').strip().lower()
+    try:
+        n = max(1, min(200, int(request.args.get('n', 50))))
+    except Exception:
+        n = 50
+    try:
+        minvol = max(0, int(request.args.get('minvol', 0) or 0))
+    except Exception:
+        minvol = 0
+    try:
+        u = _mv_universe(force=(request.args.get('refresh') == '1'))
+        rows = [r for r in u['rows'] if r['vol'] >= minvol]
+        if d == 'down':
+            rows.sort(key=lambda r: (r['pct'], -r['vol']))
+        else:
+            rows.sort(key=lambda r: (-r['pct'], -r['vol']))
+        if not _IND['data'] and not _IND.get('loading'):
+            try:
+                _ind_map(wait=0)      # 順便在背景預抓產業別，不等它
+            except Exception:
+                pass
+        ind = _IND['data'] or {}
+        out = []
+        for i, r in enumerate(rows[:n]):
+            out.append({'rank': i + 1, 'id': r['id'], 'name': r['name'], 'market': r['market'],
+                        'close': r['close'], 'change': round(r['change'], 2), 'pct': r['pct'], 'vol': r['vol'],
+                        'limit': r['limit'], 'industry': ind.get(r['id'], '')})
+        note = ''
+        if not u['date_twse'] or not u['date_tpex']:
+            note = ('上市' if not u['date_twse'] else '上櫃') + '資料抓取失敗，名單只含另一個市場'
+        elif u['date_twse'] != u['date_tpex']:
+            older = '上市' if u['date_twse'] < u['date_tpex'] else '上櫃'
+            note = '上市與上櫃資料日期不同：%s 那邊較舊（可能尚未更新）' % older
+        return jsonify(_clean({'ok': bool(out), 'dir': d, 'n': len(out), 'minvol': minvol,
+                               'date_twse': u['date_twse'], 'date_tpex': u['date_tpex'],
+                               'src_twse': u['src_twse'], 'src_tpex': u['src_tpex'],
+                               'universe': len(u['rows']), 'cached_age': int(time.time() - u['t']),
+                               'note': note, 'rows': out,
+                               'error': '' if out else '官方行情暫時抓不到，請稍後再試'}))
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)})
+
+
+@app.route('/api/industry', methods=['GET'])
+def api_industry():
+    # 代號 → 產業別（上市＋上櫃普通股），快取 24 小時
+    try:
+        m, pending = _ind_map()
+        return jsonify({'ok': bool(m), 'pending': pending, 'n': len(m), 'map': m})
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e), 'map': {}})
 
 
 @app.route('/')

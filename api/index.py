@@ -1,4 +1,6 @@
 # 東東.STOCK - 即時追蹤 + 每日戰報整合版（後端與原 GA Stock v8 相同）
+# v7.11：全站可讀性改善（顏色加深、字略放大、徽章改飽和底色、雙腳灰列不再半透明）；新增首頁「今日決策」（三關：大盤能不能做多／錢在哪個族群／這檔能不能買，
+#        只重新排列既有大盤計算與精選3+5 結果，不改評分、訊號）；底部導覽改為 今日決策｜大盤｜自選｜更多，其餘分頁收進「更多」（沒有刪除任何功能）
 # v7.10：新增「雙腳候選清單」分頁（/api/double-bottom：W底頸線突破版，回測定義；只在大盤波段方向＝偏多時亮買點，其餘只列觀察）；
 #        個股卡片與自選群組新增資訊標籤「持有收跌」「空手收漲」＋快速篩選（只是資訊，不改評分、不改訊號、不改精選）
 # v7.9：「大盤」分頁改由伺服器自動計算（移植大盤分析 V3／V1.2.1：雙溫度計／止穩／極值偵測／降溫路徑／收盤價買賣訊號，
@@ -1735,13 +1737,232 @@ html, body {
 .flt-bar{display:flex;flex-wrap:wrap;gap:6px;padding:4px 14px 2px;}
 .flt-btn{background:#132338;color:#9fb6cc;border:1px solid #1e3a5f;border-radius:14px;padding:4px 11px;font-size:12px;font-family:inherit;cursor:pointer;}
 .flt-btn.on{background:#38bdf8;color:#04223a;border-color:#38bdf8;font-weight:800;}
+
+/* ════════ v7.11：全站可讀性（只改顏色／字級／行距；不改任何邏輯、版面結構）════════ */
+:root{
+  --bg:#0d1b2a; --surface:#132338; --surface2:#0e1c30; --zebra:#172a42; --line:#2f5278;
+  --text:#f1f5f9;        /* 主要文字 */
+  --text2:#dbe4ee;       /* 內文次要 */
+  --sub:#cbd5e1;         /* 日期、註記、表頭等小字 */
+  --accent:#7dd3fc;      /* 藍色標示（代號、標題） */
+  --yellow:#ffe066;      /* 名稱、價格 */
+  --up:#ff8585;          /* 台股：漲／多方＝紅（亮版） */
+  --down:#4ade80;        /* 台股：跌／空方＝綠（亮版） */
+  --orange:#ffc15a;
+  --teal:#5eead4;
+  --purple:#c4b5fd;
+}
+html, body { background: var(--bg); color: var(--text); font-size: 16px; line-height: 1.55; }
+.hdr { background: var(--bg); }
+.logo span { color: var(--sub) !important; font-size: 12px !important; }
+.hbtn { color: var(--text); border-color: #4a719c; font-size: 13px; }
+.hbtn:disabled { opacity: .85; color: var(--sub); }
+.mode-btn { color: var(--text2); }
+.tab { color: var(--text); font-size: 14.5px; font-weight: 600; }
+.tab.active { color: var(--accent); }
+.tab-sort { color: var(--orange); }
+.grp-name-inp { color: var(--text); }
+.add-inp { color: var(--text); font-size: 15px; }
+.add-inp::placeholder { color: var(--sub); }
+.upd-time { font-size: 13px; color: var(--accent); }
+.tbl-hdr span { color: var(--sub); font-size: 13px; }
+.r-id { color: var(--accent); }
+.r-name, .r-price { color: var(--yellow); }
+.sig-lbl, .ma-lbl { color: var(--accent); }
+.sig-days { color: var(--orange); }
+.c-buy, .ma-up { color: var(--up); }
+.c-sell, .ma-dn { color: var(--down); }
+.c-hold { color: var(--yellow); }
+.r-del, .card-del { color: var(--sub); }
+.empty, .loading { color: var(--text); font-size: 15px; line-height: 1.8; }
+.card { line-height: 1.55; }
+.card-nm { font-size: 17px; }
+.card-cd { color: var(--accent); font-size: 12.5px; }
+.card-px { color: var(--yellow); }
+.card-meta { color: var(--sub); font-size: 13.5px; }
+.card-meta b { color: var(--text); }
+/* 狀態徽章：飽和底色＋深色字，對比高 */
+.tg { font-size: 12.5px; padding: 2px 8px; }
+.tg-buy  { background: #ff8585; color: #2a0606; }
+.tg-sell { background: #4ade80; color: #03240f; }
+.tg-hold { background: #ffd60a; color: #1a1400; }
+.tg-idle { background: #cbd5e1; color: #0d1b2a; }
+.tg-go   { background: #7dd3fc; color: #04223a; }
+.tg-rise { background: #ffe066; color: #1a1400; }
+.tg-warn { background: #ffc15a; color: #2a1200; }
+.tg-hdn  { background: #5eead4; color: #04201c; }
+.tg-fup  { background: #fb923c; color: #2a1200; }
+.rpt-date { color: var(--sub); font-size: 13px; }
+.ov-k { color: var(--sub); font-size: 12.5px; }
+.ov-chip { color: var(--yellow); font-size: 12.5px; }
+.rtoggle button { color: var(--text2); font-size: 14px; }
+.rtoggle button.on { color: var(--accent); }
+.sig-sub, .sig-foot { color: var(--sub); font-size: 12.5px; }
+.sig-row { color: var(--text); font-size: 14.5px; line-height: 1.65; }
+.sig-combo { color: var(--text); font-size: 14px; line-height: 1.65; }
+.sig-tag { font-size: 13px; }
+.sig-tag.buy  { background: #4ade80; color: #03240f; }
+.sig-tag.hold { background: #ffd60a; color: #1a1400; }
+.sig-tag.sell { background: #ff8585; color: #2a0606; }
+.sig-tag.idle { background: #cbd5e1; color: #0d1b2a; }
+.h-date { color: var(--accent); font-size: 12.5px; }
+.h-meta { font-size: 12.5px; }
+.h-row { font-size: 14px; }
+.h-id { color: var(--accent); }
+.hist-clr { color: var(--text); font-size: 13px; }
+.bottomnav button { color: var(--sub); font-size: 12.5px; font-weight: 600; }
+.bottomnav button.on { color: var(--accent); background: rgba(125,211,252,.16); }
+.bottomnav button .ic { font-size: 18px; }
+.pick-top, .dmini { font-size: 14px; }
+.pk-nm, .dm-nm { color: var(--yellow); }
+.pk-ch, .dm-ch, .pk-sg, .dm-sg { font-size: 12.5px; }
+.pick-why { color: var(--text2); font-size: 13.5px; line-height: 1.6; }
+.pick-none { color: var(--sub); font-size: 13.5px; }
+.dash-cat-t { color: var(--text); font-size: 14.5px; }
+.dash-cat-n { color: #0d1b2a; background: #cbd5e1; font-size: 12.5px; }
+.dm-id { color: var(--accent); }
+.five-btn { color: var(--accent); font-size: 13px; }
+.fv-head { color: var(--text2); font-size: 13.5px; }
+.fv-b { color: var(--text2); font-size: 13.5px; line-height: 1.8; }
+.fv-loading { color: var(--sub); font-size: 13px; }
+.imp-btn { color: var(--accent); font-size: 14px; }
+.imp-box { color: var(--text); font-size: 13px; }
+.x-title { color: var(--text); font-size: 17px; }
+.x-opt { color: var(--sub); font-size: 13px; }
+.x-opt select { color: var(--text); font-size: 13px; }
+.x-note { color: var(--text2); font-size: 13px; line-height: 1.75; }
+.mv-row { color: var(--text); font-size: 14px; }
+.mv-hdr { color: var(--sub); font-size: 12.5px; }
+.mv-rk { color: var(--sub); font-size: 12.5px; }
+.mv-nm small { color: var(--sub); font-size: 11.5px; }
+.mv-gp { color: var(--text2); font-size: 12px; }
+.mv-gp b { color: var(--yellow); }
+.pk-t { color: var(--text); font-size: 13.5px; line-height: 1.6; }
+.pk-t th { color: var(--sub); font-size: 12.5px; background: #1a2f4a; }
+.pk-t td { padding: 7px 6px; }
+.pk-t td.why { color: var(--text2); font-size: 12.5px; }
+.pk-t small, .mv-row small { color: var(--sub); font-size: 12px; }
+.pk-box { color: var(--text); font-size: 14px; line-height: 1.8; }
+.pk-badge { font-size: 12.5px; }
+/* 斑馬紋：表格偶數列 */
+.pk-t tr:nth-child(odd):not(:first-child) td { background: var(--zebra); }
+.mv-row:nth-child(even):not(.mv-hdr) { background: var(--zebra); }
+.dmini:nth-child(even) { background: rgba(125,211,252,.10); }
+/* 雙腳：非多頭的灰列改成「淡化但仍清楚」＋觀察標記，不再用透明度 */
+.dbl-ban { font-size: 14.5px; }
+.dbl-ban.off { background: #26303b; border: 1px solid #8a97a6; color: var(--text); }
+.dbl-ban.off span { color: var(--text2) !important; font-size: 13px !important; }
+.dbl-ban.on { background: #3a1717; border-color: #ff8585; color: #ffd9d6; }
+.pk-t tr.dbl-grey td { opacity: 1; color: var(--text2); }
+.pk-t tr.dbl-grey td small { color: var(--sub); }
+.pk-t tr.dbl-grey td.dm-id { color: #a5e3ff; }
+.pk-t tr.dbl-grey td:nth-child(3)::after { content: "觀察"; display: inline-block; margin-top: 3px; padding: 0 6px; border: 1px solid #94a3b8; border-radius: 5px; font-size: 11.5px; font-weight: 700; color: var(--text2); }
+.dbl-st { font-size: 12.5px; padding: 2px 8px; }
+.dbl-st.s0 { background: #ff8585; color: #2a0606; }
+.dbl-st.s1 { background: #ffd60a; color: #1a1400; }
+.dbl-st.s2 { background: #7dd3fc; color: #04223a; }
+.dbl-st.s3 { background: #cbd5e1; color: #0d1b2a; }
+.flt-btn { color: var(--text2); font-size: 13px; }
+.flt-btn.on { color: #04223a; }
+
+/* 程式動態寫入的行內顏色 → 對應的高對比色（只改顯示顏色） */
+[style^="color:#7aa8d0"],[style*=";color:#7aa8d0"],[style*="; color:#7aa8d0"],
+[style^="color:#62788f"],[style*=";color:#62788f"],[style*="; color:#62788f"],
+[style^="color:#8aa4c0"],[style*=";color:#8aa4c0"],[style*="; color:#8aa4c0"],
+[style^="color:#8e8e93"],[style*=";color:#8e8e93"],[style*="; color:#8e8e93"],
+[style^="color:#9fb6cc"],[style*=";color:#9fb6cc"],[style*="; color:#9fb6cc"],
+[style^="color:#9fb2c6"],[style*=";color:#9fb2c6"],[style*="; color:#9fb2c6"],
+[style^="color:#a0b4c8"],[style*=";color:#a0b4c8"],[style*="; color:#a0b4c8"],
+[style^="color:#6f8fae"],[style*=";color:#6f8fae"],[style*="; color:#6f8fae"],
+[style^="color:#caa84a"],[style*=";color:#caa84a"],[style*="; color:#caa84a"],
+[style^="color:#c7c7cc"],[style*=";color:#c7c7cc"],[style*="; color:#c7c7cc"] { color: var(--sub) !important; }
+[style^="color:#cdd9e5"],[style*=";color:#cdd9e5"],[style*="; color:#cdd9e5"],
+[style^="color:#c9d6e5"],[style*=";color:#c9d6e5"],[style*="; color:#c9d6e5"],
+[style^="color:#cfe0f0"],[style*=";color:#cfe0f0"],[style*="; color:#cfe0f0"] { color: var(--text) !important; }
+[style^="color:#38bdf8"],[style*=";color:#38bdf8"],[style*="; color:#38bdf8"] { color: var(--accent) !important; }
+[style^="color:#ff453a"],[style*=";color:#ff453a"],[style*="; color:#ff453a"],
+[style^="color:#ff6b6b"],[style*=";color:#ff6b6b"],[style*="; color:#ff6b6b"] { color: var(--up) !important; }
+[style^="color:#30d158"],[style*=";color:#30d158"],[style*="; color:#30d158"],
+[style^="color:#34c759"],[style*=";color:#34c759"],[style*="; color:#34c759"],
+[style^="color:#35c46f"],[style*=";color:#35c46f"],[style*="; color:#35c46f"],
+[style^="color:#5bd17a"],[style*=";color:#5bd17a"],[style*="; color:#5bd17a"] { color: var(--down) !important; }
+[style^="color:#ff9f0a"],[style*=";color:#ff9f0a"],[style*="; color:#ff9f0a"] { color: var(--orange) !important; }
+[style^="color:#ffd60a"],[style*=";color:#ffd60a"],[style*="; color:#ffd60a"] { color: var(--yellow) !important; }
+[style^="color:#a78bfa"],[style*=";color:#a78bfa"],[style*="; color:#a78bfa"] { color: var(--purple) !important; }
+[style*="opacity:.8"], [style*="opacity:.85"], [style*="opacity: .8"], [style*="opacity:0.8"] { opacity: 1 !important; }
+/* 行內小字 +1px */
+[style*="font-size:10px"], [style*="font-size: 10px"] { font-size: 12px !important; }
+[style*="font-size:10.5px"], [style*="font-size: 10.5px"] { font-size: 12px !important; }
+[style*="font-size:11px"], [style*="font-size: 11px"] { font-size: 12.5px !important; }
+[style*="font-size:11.5px"] { font-size: 13px !important; }
+[style*="font-size:12px"], [style*="font-size: 12px"] { font-size: 13.5px !important; }
+[style*="font-size:12.5px"] { font-size: 13.5px !important; }
+[style*="font-size:13px"], [style*="font-size: 13px"] { font-size: 14px !important; }
+/* 頂端按鈕字放大後避免換行擠壓 */
+.hbtn { white-space: nowrap; padding: 5px 8px; }
+.logo { white-space: nowrap; }
+
+/* ════════ v7.11：今日決策首頁、底部導覽、「更多」選單 ════════ */
+.dec-wrap { padding: 10px 12px 90px; max-width: 540px; margin: 0 auto; color: var(--text); }
+.dec-h { font-size: 19px; font-weight: 800; margin: 4px 2px 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.dec-h small { font-size: 12.5px; color: var(--sub); font-weight: 500; }
+.dec-gate { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; }
+.dec-q { font-size: 16px; font-weight: 800; color: var(--accent); margin-bottom: 8px; }
+.dec-light { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; font-size: 26px; font-weight: 900; line-height: 1.25; }
+.dec-light .dot { font-size: 34px; line-height: 1; }
+.dec-light.g { background: #0f3a22; border: 2px solid #4ade80; color: #d9ffe6; }
+.dec-light.r { background: #451717; border: 2px solid #ff8585; color: #ffe1df; }
+.dec-light.y { background: #3f3208; border: 2px solid #ffd60a; color: #fff4c2; }
+.dec-light small { display: block; font-size: 14px; font-weight: 600; margin-top: 3px; }
+.dec-line { font-size: 14.5px; line-height: 1.7; margin-top: 8px; color: var(--text); }
+.dec-line b { color: var(--yellow); }
+.dec-sub { font-size: 13.5px; line-height: 1.7; color: var(--text2); margin-top: 4px; }
+.dec-stop { margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: #451717; border: 1px solid #ff8585; color: #ffe1df; font-size: 16px; font-weight: 800; text-align: center; }
+.dec-warn { color: var(--orange); font-weight: 700; }
+details.dec-fold { margin-bottom: 12px; }
+ details.dec-fold > summary, details.dec-more > summary { cursor: pointer; list-style: none; padding: 11px 14px; border-radius: 12px; background: #1a2f4a; border: 1px solid var(--line); color: var(--text); font-size: 15.5px; font-weight: 800; }
+details.dec-fold > summary::-webkit-details-marker, details.dec-more > summary::-webkit-details-marker, details.dec-stk > summary::-webkit-details-marker { display: none; }
+details.dec-fold > summary::before, details.dec-more > summary::before { content: "▸ "; color: var(--accent); }
+details.dec-fold[open] > summary::before, details.dec-more[open] > summary::before { content: "▾ "; }
+details.dec-fold > summary + * { margin-top: 10px; }
+.dec-grp { padding: 9px 0; border-top: 1px dashed var(--line); }
+.dec-grp:first-of-type { border-top: none; }
+.dec-grp .nm { font-size: 17px; font-weight: 800; color: var(--yellow); }
+.dec-grp .sc { font-size: 15px; font-weight: 800; color: var(--text); margin-left: 6px; }
+.dec-stk { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; }
+.dec-stk > summary { cursor: pointer; list-style: none; padding: 10px 12px; }
+.dec-stk .l1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 16px; font-weight: 800; }
+.dec-stk .l2 { font-size: 14px; line-height: 1.65; color: var(--text); margin-top: 4px; }
+.dec-stk .l3 { font-size: 14px; line-height: 1.65; color: var(--text2); margin-top: 2px; }
+.dec-stk .l3 b { color: var(--yellow); }
+.dec-stk .dt { padding: 2px 12px 11px; border-top: 1px dashed var(--line); font-size: 13.5px; line-height: 1.7; color: var(--text2); }
+.vb { display: inline-block; min-width: 34px; text-align: center; padding: 1px 9px; border-radius: 7px; font-size: 15px; font-weight: 900; }
+.vb-buy { background: #ff8585; color: #2a0606; }
+.vb-wait { background: #ffd60a; color: #1a1400; }
+.vb-avoid { background: #cbd5e1; color: #0d1b2a; }
+.sb-short { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: 12.5px; font-weight: 800; background: #4ade80; color: #03240f; }
+.sb-long { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: 12.5px; font-weight: 800; background: #ff8585; color: #2a0606; }
+.dec-stk .nm { color: var(--yellow); }
+.dec-stk .cd { color: var(--accent); font-size: 14px; }
+.dec-refresh { font-size: 13px; padding: 5px 12px; border-radius: 16px; border: 1px solid #4a719c; background: transparent; color: var(--text); font-family: inherit; cursor: pointer; }
+.more-overlay { position: fixed; inset: 0; z-index: 210; background: rgba(0,0,0,.6); display: none; align-items: flex-end; }
+.more-overlay.open { display: flex; }
+.more-sheet { width: 100%; max-width: 540px; margin: 0 auto; background: var(--surface); border-radius: 18px 18px 0 0; border-top: 1px solid var(--line); padding: 8px 14px calc(18px + env(safe-area-inset-bottom)); max-height: 82vh; overflow-y: auto; }
+.more-top { display: flex; align-items: center; justify-content: space-between; padding: 8px 2px 10px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.more-top b { font-size: 17px; color: var(--text); }
+.more-x { background: none; border: none; color: var(--text); font-size: 26px; cursor: pointer; }
+.more-sec { font-size: 13.5px; font-weight: 800; color: var(--accent); margin: 10px 2px 6px; }
+.more-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.more-btn { background: #1a2f4a; border: 1px solid var(--line); color: var(--text); font-family: inherit; font-size: 15.5px; font-weight: 700; padding: 12px 10px; border-radius: 11px; cursor: pointer; text-align: left; }
+.more-btn.on { border-color: var(--accent); color: var(--accent); }
+.more-btn.full { grid-column: 1 / -1; }
 </style>
 </head>
 <body>
 
 <div class="hdr">
   <div class="hdr-top">
-    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.10</span></div>
+    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.11</span></div>
     <div class="hdr-btns" id="trackBtns">
       <button class="hbtn" onclick="toggleSigHelp()">❔ 說明</button>
       <button class="hbtn" id="btnLoad" onclick="loadCloud()">⬇ 載雲端</button>
@@ -1754,13 +1975,15 @@ html, body {
 
 <div class="main" id="main"></div>
 <div class="main" id="rptMain" style="display:none"></div>
+<div class="main" id="decMain" style="display:none"></div>
 <div class="main" id="mktMain" style="display:none"></div>
 <div class="main" id="dashMain" style="display:none"></div>
 
 <nav class="bottomnav" id="bottomnav">
+  <button data-view="decide" class="on" onclick="selectView('decide')"><span class="ic">🧭</span>今日決策</button>
   <button data-view="大盤" onclick="selectView('大盤')"><span class="ic">🌡</span>大盤</button>
-  <button data-view="track" class="on" onclick="selectView('track')"><span class="ic">📈</span>自選</button>
-  <button data-view="dash" onclick="selectView('dash')"><span class="ic">📊</span>自選總覽</button>
+  <button data-view="track" onclick="selectView('track')"><span class="ic">📈</span>自選</button>
+  <button data-view="more" onclick="selectView('more')"><span class="ic">☰</span>更多</button>
 </nav>
 
 <div class="hist-overlay" id="histOverlay" onclick="closeHistBg(event)">
@@ -1801,6 +2024,13 @@ html, body {
 
       <div class="sig-foot">訊號用「2 日高低點突破」計算：日線看日收盤、週線看週收盤，各自獨立判斷。盤中未收盤的 K 棒不列入計算。<br><br>均線標記：↗ 上揚、➡ 走平、↘ 下彎。😊 ＝ 股價接近「上揚中」的均線（3%內）＝支撐、回踩買點；⚠ ＝ 股價貼近「下彎中」的均線＝壓力、反彈減碼點。均線上揚是支撐、下彎是壓力，評分同時計算多方與空方條件（空頭排列、季線下彎、創10日新低皆會扣分）。</div>
     </div>
+  </div>
+</div>
+
+<div class="more-overlay" id="moreOverlay" onclick="closeMore(event)">
+  <div class="more-sheet">
+    <div class="more-top"><b>更多</b><button class="more-x" onclick="closeMore()">×</button></div>
+    <div id="moreList"></div>
   </div>
 </div>
 
@@ -5907,7 +6137,283 @@ function renderDbl(){
   m.innerHTML=h;
 }
 
+// ════════ v7.11：今日決策（首頁）＋「更多」選單 ════════
+// 只重新排列既有結果：第1關讀 /api/market-calc（ensureMkt），第2、3關直接用精選3+5 的 PKRES（族群評分、精選表、觀察名單、量價口訣 pkRhyme）。不改評分、不改訊號。
+let DEC_VIEW='decide', DEC_BUSY=false, DEC_MSG='', DEC_ERR='', DEC_TRIED=false, MORE_FROM='decide';
+function decEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function decHasData(){ return groups.some(g=>(g.stocks||[]).some(s=>s&&s.daily&&s.price)); }
+async function decFetchCloud(){
+  // 唯讀 GET /api/sync-load：把雲端自選股＋掃描快照讀進記憶體（不寫 localStorage、不觸發掃描、不做任何 POST）
+  const res=await fetch('/api/sync-load',{signal:AbortSignal.timeout(60000)});
+  const j=await res.json();
+  const rows=(j&&j.data)||[];
+  if(!rows.length) return false;
+  const ng=DN.map((n,i)=>({name:n,stocks:[]}));
+  rows.forEach(row=>{ const gi=parseInt(row[0]); if(gi>=0&&gi<10 && row[1]) ng[gi].name=row[1]; });
+  rows.filter(r=>r&&String(r[2]||'').trim()!=='').forEach(row=>{
+    const gi=parseInt(row[0]), sid=String(row[2]||'').trim().toUpperCase();
+    if(gi>=0&&gi<10 && sid && !ng[gi].stocks.find(s=>s.id===sid)) ng[gi].stocks.push({id:sid});
+  });
+  let snap=null;
+  try{
+    const chunks=rows.filter(r=>parseInt(r[0])===98 && String(r[1]||'').startsWith('SNAP#'))
+      .sort((a,b)=>parseInt(String(a[1]).slice(5))-parseInt(String(b[1]).slice(5))).map(r=>String(r[2]||''));
+    if(chunks.length) snap=JSON.parse(chunks.join(''));
+  }catch(e){ snap=null; }
+  if(snap && snap.g){
+    const byId={};
+    snap.g.forEach(sg=>(sg.stocks||[]).forEach(s=>{ if(s&&s.id) byId[s.id]=s; }));
+    ng.forEach((g,gi)=>{
+      const sg=snap.g[gi]||{}, gMap={};
+      (sg.stocks||[]).forEach(s=>{ if(s&&s.id) gMap[s.id]=s; });
+      g.stocks=g.stocks.map(s=> gMap[s.id]||byId[s.id]||s);
+      if(sg.lastUpdate) g.lastUpdate=sg.lastUpdate;
+    });
+  }
+  groups=ng;
+  return true;
+}
+async function decLoad(force){
+  if(DEC_BUSY) return;
+  DEC_BUSY=true; DEC_ERR='';
+  const tick=setInterval(()=>{ if(DEC_VIEW==='decide' && (DEC_BUSY||PKBUSY)) renderDecide(); }, 1500);
+  try{
+    DEC_MSG='喚醒伺服器…（剛開機時約需 30～60 秒）'; renderDecide();
+    await wakeServer();
+    DEC_MSG='讀取大盤資料…'; renderDecide();
+    if(force){ try{ const r=await fetch('/api/market-calc?refresh=1',{signal:AbortSignal.timeout(90000)}); const j=await r.json();
+      if(j&&j.ok&&j.market){ MKT=j.market; MKT.__src='calc'; } }catch(e){} }
+    await ensureMkt();
+    if(!decHasData()){
+      DEC_MSG='讀取自選股掃描資料…'; renderDecide();
+      try{ await decFetchCloud(); }catch(e){}
+    }
+    for(let i=0;i<40 && !decHasData(); i++){   // 等原本的「載雲端」完成（開頁 5 秒後自動執行）
+      DEC_MSG='等待自選股資料… '+(i+1); renderDecide();
+      await new Promise(rs=>setTimeout(rs,1500));
+    }
+    if(decHasData() && (!PKRES || force)){
+      for(let i=0;i<200 && PKBUSY;i++){ await new Promise(rs=>setTimeout(rs,1500)); }
+      if(!PKRES || force){
+        DEC_MSG='計算族群與精選（同「精選3+5」，約 30～90 秒）…'; renderDecide();
+        PKRES=null;
+        await runPicks();
+      }
+    }
+    if(!decHasData()) DEC_ERR='讀不到自選股掃描資料：請到「自選」按「⬇ 載雲端」或掃描一次，再回來按「↻ 重新整理」。';
+  }catch(e){ DEC_ERR='載入失敗：'+(e&&e.message?e.message:'請按「↻ 重新整理」再試'); }
+  clearInterval(tick);
+  DEC_BUSY=false; DEC_MSG=''; DEC_TRIED=true;
+  renderDecide();
+}
+function decLight(){
+  const M=MKT||{}, sig=M['收盤價訊號']||{};
+  const dA=sig['日線']||'', wd=M['波段方向']||'';
+  if((dA==='買進'||dA==='持有') && wd==='偏多') return {k:'g',dot:'🟢',t:'可做多'};
+  if(wd==='偏空' && (dA==='空手'||dA==='賣出')) return {k:'r',dot:'🔴',t:'不做多'};
+  return {k:'y',dot:'🟡',t:'觀望'};
+}
+function decStockDate(){
+  let T='';
+  groups.forEach(g=>(g.stocks||[]).forEach(s=>{ if(s&&s.daily&&s.data_date&&String(s.data_date)>T) T=String(s.data_date); }));
+  return T;
+}
+function decPos(x){
+  const rh=x.rh||pkRhyme(x);
+  const ma=(x.ma20&&x.price>=x.ma20)?'站上月線':'跌破月線';
+  const ma60=x.ma60?(x.price>=x.ma60?'、站上季線':'、跌破季線'):'';
+  return '%B '+Math.round(x.bbp)+'（'+rh.lvl+(x.pos?'・'+x.pos:'')+'）、'+ma+ma60;
+}
+function decRhyme(x){ const rh=x.rh||pkRhyme(x); return '口訣：'+((rh.tags&&rh.tags.length)?rh.tags.join('、'):rh.vol+'・'+rh.lvl+'（無特別口訣）')+'（自算）'; }
+// 把精選3+5 的一筆結果濃縮成一行
+function decItem(r, kind){
+  const x=r.x, rh=x.rh||pkRhyme(x);
+  const L=decLight();
+  let plan=r, label='', verdict='', why='';
+  if(kind==='hot'){
+    plan=(r.a&&r.a.ok)?r.a:((r.b&&r.b.ok)?r.b:null);
+    label='多方・觀察';
+  }
+  const side=kind==='hot'?'多':r.side;
+  const rrOk=plan? !!plan.ok : false;
+  if(side==='多'){
+    if(rh.bear){ verdict='避'; why='口訣偏空'; }
+    else if(L.k!=='g'){ verdict=(kind==='pick'&&r.status==='現價可進'&&rrOk)?'等':'避'; why='大盤未亮綠燈，先不做多'; }
+    else if(kind==='pick'&&r.status==='現價可進'&&rrOk&&!r.blocked){ verdict='買'; why='現價可進'; }
+    else { verdict='等'; why=kind==='hot'?'太熱，等回檔':(r.status||'等回踩'); }
+  } else {
+    label='空方';
+    if(rh.bull){ verdict='避'; why='口訣偏多'; }
+    else if(kind==='pick'&&r.status==='現價可進'&&rrOk){ verdict='等'; why='空方可現價，但只宜小量，確認反彈不過壓力'; }
+    else { verdict='等'; why=(r.status&&r.status!=='現價可進')?r.status:'等反彈'; }
+  }
+  return {r:r, x:x, plan:plan, side:side, kind:kind, verdict:verdict, why:why, label:label||(side==='多'?(r.style||'')+'多方':(r.style||'')+'空方')};
+}
+function decRows(){
+  const R=PKRES; if(!R) return [];
+  const bear=(R.reg&&R.reg.regime==='空頭');
+  const picks=R.picks||[], watch=R.watch||[];
+  let list=[];
+  const longs=picks.filter(r=>r.side==='多'), shorts=picks.filter(r=>r.side==='空');
+  if(bear) list=shorts.map(r=>decItem(r,'pick')).concat(longs.map(r=>decItem(r,'pick')));
+  else list=longs.map(r=>decItem(r,'pick')).concat(shorts.map(r=>decItem(r,'pick')));
+  const seen=new Set(list.map(v=>v.x.id));
+  if(list.length<5){
+    const w=watch.filter(r=>!seen.has(r.x.id)).map(r=>decItem(r, r.hot?'hot':'watch'));
+    const ws=bear? w.filter(v=>v.side==='空').concat(w.filter(v=>v.side==='多')) : w.filter(v=>v.side==='多').concat(w.filter(v=>v.side==='空'));
+    list=list.concat(ws);
+  }
+  return list.slice(0,5);
+}
+function decRowHtml(v,i){
+  const x=v.x, p=v.plan, r=v.r;
+  const vb=v.verdict==='買'?'vb-buy':v.verdict==='等'?'vb-wait':'vb-avoid';
+  const sb=v.side==='空'?'<span class="sb-short">空方</span>':'<span class="sb-long">多方</span>';
+  const src=v.kind==='pick'?'精選':(v.kind==='hot'?'觀察名單':'觀察名單');
+  const rr=p&&p.rr!=null?p.rr.toFixed(1):'—';
+  const rrTxt=p&&p.ok?'風報比 '+rr+' 通過':'風報比 '+rr+' 不足';
+  const prices=p&&p.entry!=null?('進場 <b>'+pkF(p.entry)+'</b>　停損 <b>'+pkF(p.stop)+'</b>　目標 <b>'+pkF(p.target)+'</b>'):'進場／停損／目標：無合格計畫';
+  const status=v.kind==='hot'?(r.why2||''):(r.status||'')+(r.why2?'（'+r.why2+'）':'');
+  return '<details class="dec-stk"><summary><div class="l1"><span class="vb '+vb+'">'+v.verdict+'</span>'+sb
+    +'<span class="nm">'+decEsc(x.name)+'</span><span class="cd">'+decEsc(x.id)+'</span><span class="cd">'+decEsc(x.grp)+'・'+decEsc(v.label)+'</span></div>'
+    +'<div class="l2">'+decEsc(v.why)+'｜'+decEsc(decPos(x))+'｜'+decEsc(decRhyme(x))+'｜'+rrTxt+'</div>'
+    +'<div class="l3">現價 '+pkF(x.price)+'　'+prices+'</div></summary>'
+    +'<div class="dt">來源：精選3+5 '+src+(status?'　狀態：'+decEsc(status):'')
+    +(p&&p.basis?'<br>停損依據：'+decEsc(p.basis)+(p.dist!=null?'（距離 '+(p.dist*100).toFixed(1)+'%）':''):'')
+    +(p&&p.blocker?'<br>目標前壓力／支撐：'+decEsc(p.blocker[1])+' '+pkF(p.blocker[0]):'')
+    +'<br>日線 '+decEsc(x.d)+'　週線 '+decEsc(x.w)+(x.wkenv?'（'+decEsc(x.wkenv)+'）':'')+'　量比 '+x.vr+'　乖離20 '+x.b20.toFixed(1)+'%'
+    +(p&&p.reason?'<br>'+decEsc(p.reason):'')
+    +'<br>判斷：買＝多方＋大盤綠燈＋現價可進＋風報比通過；等＝條件接近但要等價格到位（空方一律先列等）；避＝大盤未亮綠燈的多方，或口訣偏空。皆為系統自算，僅供參考。</div></details>';
+}
+function renderDecide(){
+  const m=document.getElementById('decMain'); if(!m) return;
+  if(!DEC_TRIED && !DEC_BUSY){ decLoad(false); }
+  let h='<div class="dec-wrap"><div class="dec-h"><span>🧭 今日決策</span><button class="dec-refresh" onclick="decLoad(true)"'+(DEC_BUSY?' disabled':'')+'>'+(DEC_BUSY?'計算中…':'↻ 重新整理')+'</button></div>';
+  if(DEC_BUSY || (!DEC_TRIED)){
+    h+='<div class="loading">'+(DEC_MSG||PKMSG||'載入中…')+'<br>第一次開啟若伺服器剛醒來，可能要等 30～90 秒。</div></div>';
+    m.innerHTML=h; return;
+  }
+  const M=MKT||{}, sig=M['收盤價訊號']||{}, kp=M['關鍵價位']||{};
+  const L=decLight();
+  // ── 第 1 關 ──
+  h+='<div class="dec-gate"><div class="dec-q">第 1 關：大盤能不能做多？</div>';
+  if(!MKT || M.__src==='preview'){
+    h+='<div class="dec-light y"><span class="dot">🟡</span><span>觀望<small>讀不到大盤資料，保守看待</small></span></div>';
+  } else {
+    h+='<div class="dec-light '+L.k+'"><span class="dot">'+L.dot+'</span><span>'+L.t+'<small>日線收盤價訊號：'+decEsc(sig['日線']||'—')+(sig['日線天數']?'（第 '+sig['日線天數']+' 天）':'')+'　波段方向：'+decEsc(M['波段方向']||'—')+'</small></span></div>';
+    const inm=(sig['日線']==='買進'||sig['日線']==='持有');
+    h+='<div class="dec-line">'+(inm?'明日收盤跌破 <b>'+rg(sig,'賣出關卡','−')+'</b> → 賣出':'買進觸發：明日收盤突破 <b>'+rg(sig,'買進關卡','−')+'</b>')
+      +'　賣出線 <b>'+rg(sig,'賣出關卡','−')+'</b><br>短線轉強 <b>'+rg(kp,'短線轉強','−')+'</b>　短線轉弱 <b>'+rg(kp,'短線轉弱','−')+'</b>　（加權指數收盤 '+rg(M,'收盤','−')+'）</div>';
+    if(M['操作基調']) h+='<div class="dec-sub">'+decEsc(M['操作基調'])+'</div>';
+  }
+  const md=(MKT&&MKT['日期'])||'', sd=decStockDate();
+  let stale='兩邊同日';
+  if(md&&sd&&md!==sd) stale='<span class="dec-warn">⚠ 日期不同：'+(md<sd?'大盤資料較舊':'個股資料較舊')+'</span>';
+  h+='<div class="dec-sub">大盤資料日 '+decEsc(md||'—')+'／個股資料日 '+decEsc(sd||'—')+'　'+stale+'</div>';
+  const green=(L.k==='g' && MKT && M.__src!=='preview');
+  if(!green) h+='<div class="dec-stop">今天不做多，不用急著選股</div>';
+  h+='</div>';
+  if(DEC_ERR) h+='<div class="empty">'+decEsc(DEC_ERR)+'</div>';
+  // ── 第 2、3 關 ──
+  let g23='';
+  const R=PKRES;
+  g23+='<div class="dec-gate"><div class="dec-q">第 2 關：錢在哪個族群？</div>';
+  if(!R){ g23+='<div class="dec-sub">'+(PKBUSY?decEsc(PKMSG||'計算中…'):'尚無精選3+5 計算結果')+'</div>'; }
+  else {
+    const mains=(R.ranked||[]).filter(v=>v[1].tag==='主流').slice(0,2);
+    if(!mains.length){
+      const top=(R.ranked||[])[0];
+      g23+='<div class="dec-line">今天沒有符合「主流」條件的族群'+(top?'（分數最高：'+decEsc(top[0])+' '+top[1].score+' 分，判定 '+decEsc(top[1].tag)+'）':'')+'。</div>';
+    } else {
+      mains.forEach(([k,g],i)=>{
+        g23+='<div class="dec-grp"><span class="nm">'+(i+1)+'. '+decEsc(k)+'</span><span class="sc">'+g.score+' 分</span>'
+          +'<div class="dec-sub">理由：'+g.n+' 檔中 '+Math.round(g.above60)+'% 站上季線，相對大盤強弱 RS20 '+(g.rs20>=0?'+':'')+g.rs20.toFixed(1)+'%</div></div>';
+      });
+    }
+  }
+  g23+='</div>';
+  g23+='<div class="dec-gate"><div class="dec-q">第 3 關：這檔能不能買？</div>';
+  if(R){
+    const rows=decRows();
+    const nPick=(R.picks||[]).length;
+    g23+='<div class="dec-sub">'+(R.reg?'盤勢 '+decEsc(R.reg.regime)+'。':'')+(nPick?'精選3+5 共 '+nPick+' 檔':'精選3+5 今天沒有通過全部條件的標的')
+      +(nPick<5?'，不足 5 檔的部分由精選3+5 的觀察名單補上（標「觀察」）':'')+'。點一列可看細節。</div>';
+    if(!rows.length) g23+='<div class="dec-line">今天沒有可列的標的。</div>';
+    else g23+='<div style="margin-top:8px">'+rows.map(decRowHtml).join('')+'</div>';
+  }
+  g23+='</div>';
+  if(green) h+=g23;
+  else h+='<details class="dec-fold"><summary>僅供觀察（點開）</summary><div>'+g23+'</div></details>';
+  h+='<div class="dec-sub" style="margin:4px 4px 0">所有燈號、分數、價位、風報比都是系統自動計算，不是保證。詳細表格請到「更多 → 精選3+5」。</div></div>';
+  m.innerHTML=h;
+}
+// ── 導覽 ──
+function setNav(v){
+  const more=['dash','more'].includes(v) || (v==='track' && !!xtab);
+  document.querySelectorAll('.bottomnav button').forEach(b=>{
+    const dv=b.dataset.view;
+    b.classList.toggle('on', dv===v || (dv==='more' && more));
+  });
+}
+function showOnly(id){
+  ['main','decMain','mktMain','dashMain','rptMain'].forEach(k=>{ const e=document.getElementById(k); if(e) e.style.display=(k===id)?'block':'none'; });
+  document.getElementById('tabs').style.display = (id==='main')?'flex':'none';
+  document.getElementById('trackBtns').style.display = (id==='main')?'flex':'none';
+}
+const _selectView710 = selectView;
+selectView = function(v){
+  if(v==='decide'){
+    DEC_VIEW='decide'; showOnly('decMain'); setNav('decide'); window.scrollTo(0,0); renderDecide(); return;
+  }
+  if(v==='more'){ openMore(); return; }
+  DEC_VIEW=v;
+  if(v==='track' || v==='大盤' || v==='dash'){
+    _selectView710(v);
+    const d=document.getElementById('decMain'); if(d) d.style.display='none';
+    setNav(v);
+    return;
+  }
+  _selectView710(v);
+};
+function openMore(){
+  renderMore();
+  document.getElementById('moreOverlay').classList.add('open');
+}
+function closeMore(e){ if(!e || e.target===document.getElementById('moreOverlay')) document.getElementById('moreOverlay').classList.remove('open'); }
+function moreGo(k){
+  document.getElementById('moreOverlay').classList.remove('open');
+  if(k==='dash'){ selectView('dash'); return; }
+  if(k==='rpt'){
+    DEC_VIEW='rpt'; showOnly('rptMain'); setNav('more');
+    if(typeof renderRpt==='function') renderRpt();
+    window.scrollTo(0,0); return;
+  }
+  selectView('track');
+  if(k==='groups'){ xtab=null; render(); setNav('track'); return; }
+  xsw(k);
+  setNav('more');
+}
+function renderMore(){
+  const box=document.getElementById('moreList'); if(!box) return;
+  const cur1=(k)=> (DEC_VIEW==='track' && xtab===k) ? ' on' : '';
+  let h='<div class="more-sec">分析分頁</div><div class="more-grid">'
+    +'<button class="more-btn'+(DEC_VIEW==='dash'?' on':'')+'" onclick="moreGo(\\'dash\\')">📊 自選總覽</button>'
+    +XTABS.map(([k,l])=>'<button class="more-btn'+cur1(k)+'" onclick="moreGo(\\''+k+'\\')">'+l+'</button>').join('')
+    +'</div>';
+  h+='<div class="more-sec">自選群組</div><div class="more-grid">'
+    +groups.map((g,i)=>'<button class="more-btn" onclick="moreGo(\\'groups\\');sw('+i+')">'+decEsc(g.name)+'</button>').join('')
+    +'</div>';
+  h+='<div class="more-sec">工具</div><div class="more-grid">'
+    +'<button class="more-btn" onclick="closeMore();toggleSigHelp()">❔ 訊號說明</button>'
+    +'<button class="more-btn" onclick="closeMore();toggleHist()">≡ 掃描歷史</button>'
+    +'<button class="more-btn" onclick="closeMore();selectView(\\'track\\');xtab=null;render();loadCloud()">⬇ 載雲端</button>'
+    +'<button class="more-btn" onclick="closeMore();selectView(\\'track\\');xtab=null;render();saveCloud()">↑ 存雲端</button>'
+    +'</div>';
+  box.innerHTML=h;
+}
+
 render();
+selectView('decide');   // v7.11：開啟時先顯示「今日決策」
 window.addEventListener('load',()=>{ setTimeout(()=>loadCloud(),5000); });
 </script>
 </body>

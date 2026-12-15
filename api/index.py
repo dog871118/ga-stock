@@ -1,4 +1,6 @@
 # 東東.STOCK - 即時追蹤 + 每日戰報整合版（後端與原 GA Stock v8 相同）
+# v7.12：修正「今日漲幅前50／跌幅前50」上市資料停在前一天——上市改以證交所 MI_INDEX 為主要來源（備援 STOCK_DAY_ALL 開放資料，最後才用 OpenAPI STOCK_DAY_ALL）；
+#        上市資料日比上櫃舊時自動改試其他來源；快取中上市較舊時不沿用；「↻ 重新整理」（refresh=1）維持繞過快取
 # v7.11：全站可讀性改善（顏色加深、字略放大、徽章改飽和底色、雙腳灰列不再半透明）；新增首頁「今日決策」（三關：大盤能不能做多／錢在哪個族群／這檔能不能買，
 #        只重新排列既有大盤計算與精選3+5 結果，不改評分、訊號）；底部導覽改為 今日決策｜大盤｜自選｜更多，其餘分頁收進「更多」（沒有刪除任何功能）
 # v7.10：新增「雙腳候選清單」分頁（/api/double-bottom：W底頸線突破版，回測定義；只在大盤波段方向＝偏多時亮買點，其餘只列觀察）；
@@ -1962,7 +1964,7 @@ details.dec-fold > summary + * { margin-top: 10px; }
 
 <div class="hdr">
   <div class="hdr-top">
-    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.11</span></div>
+    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.12</span></div>
     <div class="hdr-btns" id="trackBtns">
       <button class="hbtn" onclick="toggleSigHelp()">❔ 說明</button>
       <button class="hbtn" id="btnLoad" onclick="loadCloud()">⬇ 載雲端</button>
@@ -7586,7 +7588,7 @@ def api_five():
 # ════════════════════════════════════════════════════════════════════
 # v7.8：今日漲幅／跌幅前50（全市場：上市＋上櫃普通股）＋ 產業別對照
 #   資料來源（官方盤後快照，一次抓全市場，不逐檔下載）：
-#     上市：證交所 OpenAPI STOCK_DAY_ALL（備援：MI_INDEX ALLBUT0999）
+#     上市：證交所 MI_INDEX ALLBUT0999（v7.12 起為主要來源；備援：STOCK_DAY_ALL 開放資料 CSV → OpenAPI STOCK_DAY_ALL）
 #     上櫃：櫃買中心 上櫃股票每日收盤行情 JSON（備援：櫃買 OpenAPI daily_close_quotes）
 #     產業別：上市＝證交所 OpenAPI t187ap03_L；上櫃＝ISIN 一覽表 strMode=4（背景抓取），快取 24 小時
 #   只讀取、不寫入任何資料；結果快取 10 分鐘
@@ -7638,7 +7640,61 @@ def _mv_common(code):
     return bool(_re.fullmatch(r'[1-9]\d{3}', str(code or '').strip()))
 
 
-def _mv_twse():
+def _mv_twse_mi():
+    """v7.12 主要來源：證交所 MI_INDEX 每日收盤行情（收盤後當天就會更新；不帶日期＝最新交易日）"""
+    try:
+        r = http_requests.get('https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX',
+                              params={'response': 'json', 'type': 'ALLBUT0999'}, headers=_MV_UA, timeout=20)
+        j = r.json()
+        date = _mv_roc(j.get('date'))
+        tbl = next(t for t in j.get('tables', []) if '每日收盤行情' in str(t.get('title', '')))
+        ix = {k.strip(): i for i, k in enumerate(tbl['fields'])}
+        out = []
+        for row in tbl['data']:
+            code = str(row[ix['證券代號']]).strip()
+            if not _mv_common(code):
+                continue
+            c, diff = _mv_num(row[ix['收盤價']]), _mv_num(row[ix['漲跌價差']])
+            if c is None or diff is None:
+                continue
+            sign = -1 if '-' in str(row[ix['漲跌(+/-)']]) else 1
+            out.append({'id': code, 'name': str(row[ix['證券名稱']]).strip(), 'market': '上市',
+                        'close': c, 'change': sign * diff, 'shares': _mv_num(row[ix['成交股數']]) or 0})
+        if out:
+            return out, date, '證交所 MI_INDEX'
+    except Exception:
+        pass
+    return [], '', ''
+
+
+def _mv_twse_csv():
+    """v7.12 第二來源：證交所 STOCK_DAY_ALL 開放資料 CSV（當天盤後即更新；漲跌價差本身帶正負號）"""
+    try:
+        import csv as _csv, io as _io
+        r = http_requests.get('https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL',
+                              params={'response': 'open_data'}, headers=_MV_UA, timeout=20)
+        text = r.content.decode('utf-8-sig', errors='ignore')
+        out, date = [], ''
+        for x in _csv.DictReader(_io.StringIO(text)):
+            x = {str(k).strip(): v for k, v in x.items() if k is not None}
+            code = str(x.get('證券代號', '')).strip()
+            if not _mv_common(code):
+                continue
+            c, ch, v = _mv_num(x.get('收盤價')), _mv_num(x.get('漲跌價差')), _mv_num(x.get('成交股數'))
+            if c is None or ch is None:
+                continue
+            date = date or _mv_roc(x.get('日期'))
+            out.append({'id': code, 'name': str(x.get('證券名稱', '')).strip(), 'market': '上市',
+                        'close': c, 'change': ch, 'shares': v or 0})
+        if out:
+            return out, date, '證交所 STOCK_DAY_ALL 開放資料'
+    except Exception:
+        pass
+    return [], '', ''
+
+
+def _mv_twse_openapi():
+    """v7.12 最後備援：證交所 OpenAPI STOCK_DAY_ALL（更新較晚，常要到晚上或隔天才換成當天資料）"""
     try:
         r = http_requests.get('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL', headers=_MV_UA, timeout=15)
         out, date = [], ''
@@ -7656,27 +7712,30 @@ def _mv_twse():
             return out, date, '證交所 OpenAPI STOCK_DAY_ALL'
     except Exception:
         pass
-    try:
-        r = http_requests.get('https://www.twse.com.tw/exchangeReport/MI_INDEX',
-                              params={'response': 'json', 'type': 'ALLBUT0999'}, headers=_MV_UA, timeout=20)
-        j = r.json()
-        date = _mv_roc(j.get('date'))
-        tbl = next(t for t in j.get('tables', []) if '每日收盤行情' in str(t.get('title', '')))
-        ix = {k.strip(): i for i, k in enumerate(tbl['fields'])}
-        out = []
-        for row in tbl['data']:
-            code = str(row[ix['證券代號']]).strip()
-            if not _mv_common(code):
-                continue
-            c, diff = _mv_num(row[ix['收盤價']]), _mv_num(row[ix['漲跌價差']])
-            if c is None or diff is None:
-                continue
-            sign = -1 if '-' in str(row[ix['漲跌(+/-)']]) else 1
-            out.append({'id': code, 'name': str(row[ix['證券名稱']]).strip(), 'market': '上市',
-                        'close': c, 'change': sign * diff, 'shares': _mv_num(row[ix['成交股數']]) or 0})
-        return out, date, '證交所 MI_INDEX'
-    except Exception:
-        return [], '', ''
+    return [], '', ''
+
+
+def _mv_newer(a, b):
+    """b 的資料日是否比 a 新（日期空白視為最舊）"""
+    return bool(b[0]) and (not a[0] or (b[1] or '') > (a[1] or ''))
+
+
+def _mv_twse(ref_date=''):
+    """上市全市場收盤行情。
+    v7.12：依序 MI_INDEX → STOCK_DAY_ALL 開放資料 → OpenAPI STOCK_DAY_ALL；
+    取到的資料日比 ref_date（上櫃資料日）舊，或該來源失敗時，自動改試下一個來源，最後取資料日最新的一份。"""
+    best = _mv_twse_mi()
+    if best[0] and (not ref_date or (best[1] and best[1] >= ref_date)):
+        return best
+    for fn in (_mv_twse_csv, _mv_twse_openapi):
+        alt = fn()
+        if _mv_newer(best, alt):
+            best = alt
+        if best[0] and ref_date and best[1] and best[1] >= ref_date:
+            break
+        if best[0] and not ref_date:
+            break
+    return best
 
 
 def _mv_tpex():
@@ -7721,10 +7780,18 @@ def _mv_tpex():
 def _mv_universe(force=False):
     with _MV_LOCK:
         if not force and _MV['data'] and time.time() - _MV['t'] < _MV_TTL:
-            return _MV['data']
+            c = _MV['data']
+            # v7.12：快取裡上市比上櫃舊（或上市抓取失敗）→ 不用這份快取，重新抓
+            if not (c.get('date_tpex') and (not c.get('date_twse') or c['date_twse'] < c['date_tpex'])):
+                return c
     with _MvTPE(max_workers=2) as ex:
-        f1, f2 = ex.submit(_mv_twse), ex.submit(_mv_tpex)
+        f1, f2 = ex.submit(_mv_twse_mi), ex.submit(_mv_tpex)
         tw, tp = f1.result(), f2.result()
+    # v7.12：MI_INDEX 失敗，或上市資料日比上櫃舊 → 自動改試其他上市來源（取資料日最新者）
+    if (not tw[0]) or (not tw[1]) or (tp[1] and tw[1] < tp[1]):
+        alt = _mv_twse(ref_date=tp[1])
+        if _mv_newer(tw, alt) or (not tw[0] and alt[0]):
+            tw = alt
     rows = []
     for x in tw[0] + tp[0]:
         prev = x['close'] - x['change']

@@ -1,4 +1,6 @@
 # 東東.STOCK - 即時追蹤 + 每日戰報整合版（後端與原 GA Stock v8 相同）
+# v7.10：新增「雙腳候選清單」分頁（/api/double-bottom：W底頸線突破版，回測定義；只在大盤波段方向＝偏多時亮買點，其餘只列觀察）；
+#        個股卡片與自選群組新增資訊標籤「持有收跌」「空手收漲」＋快速篩選（只是資訊，不改評分、不改訊號、不改精選）
 # v7.9：「大盤」分頁改由伺服器自動計算（移植大盤分析 V3／V1.2.1：雙溫度計／止穩／極值偵測／降溫路徑／收盤價買賣訊號，
 #       新增唯讀 /api/market-calc，快取12分鐘）；證交所官方收盤＋成交金額校正 Yahoo 缺日／幽靈K棒；不用再跑 Colab、不用複製貼上
 # v7.8：新增「今日漲幅前50」「今日跌幅前50」（全市場上市＋上櫃普通股，官方盤後快照 /api/movers、/api/industry）
@@ -1716,13 +1718,30 @@ html, body {
 .pk-t td.why{min-width:220px;font-size:11px;color:#a0b4c8;}
 .pk-box{margin:6px 14px;padding:10px 12px;background:#0e1c30;border:1px solid #1e3a5f;border-radius:10px;font-size:12.5px;color:#cdd9e5;line-height:1.75;}
 .pk-badge{display:inline-block;padding:1px 7px;border-radius:6px;font-size:11px;font-weight:800;margin-right:4px;}
+
+/* v7.10：雙腳候選清單、持有收跌／空手收漲標籤與篩選 */
+.dbl-ban{margin:6px 14px;padding:10px 12px;border-radius:10px;font-size:13px;font-weight:700;line-height:1.7;}
+.dbl-ban.off{background:#2a2a2e;border:1px solid #55555c;color:#c7c7cc;}
+.dbl-ban.on{background:#2a1212;border:1px solid #ff453a;color:#ffb4ae;}
+.pk-t tr.dbl-grey td{opacity:.5;}
+.pk-t tr.dbl-buy td{background:rgba(255,69,58,.10);}
+.dbl-st{display:inline-block;padding:1px 7px;border-radius:6px;font-size:11px;font-weight:800;white-space:nowrap;}
+.dbl-st.s0{background:rgba(255,69,58,.2);color:#ff453a;}
+.dbl-st.s1{background:rgba(255,214,10,.18);color:#ffd60a;}
+.dbl-st.s2{background:rgba(56,189,248,.18);color:#38bdf8;}
+.dbl-st.s3{background:rgba(122,168,208,.15);color:#7aa8d0;}
+.tg-hdn{background:rgba(45,212,191,.18);color:#2dd4bf;}
+.tg-fup{background:rgba(255,159,10,.20);color:#ff9f0a;}
+.flt-bar{display:flex;flex-wrap:wrap;gap:6px;padding:4px 14px 2px;}
+.flt-btn{background:#132338;color:#9fb6cc;border:1px solid #1e3a5f;border-radius:14px;padding:4px 11px;font-size:12px;font-family:inherit;cursor:pointer;}
+.flt-btn.on{background:#38bdf8;color:#04223a;border-color:#38bdf8;font-weight:800;}
 </style>
 </head>
 <body>
 
 <div class="hdr">
   <div class="hdr-top">
-    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.9</span></div>
+    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.10</span></div>
     <div class="hdr-btns" id="trackBtns">
       <button class="hbtn" onclick="toggleSigHelp()">❔ 說明</button>
       <button class="hbtn" id="btnLoad" onclick="loadCloud()">⬇ 載雲端</button>
@@ -2248,7 +2267,9 @@ function render(){
       <span class="col-sig">訊號／均線</span>
       <span class="col-del"></span>
     </div>`;
-    h+=g.stocks.map((s,si)=>rc(s,cur,si)).join('');
+    h+=stkFilterBar(g);   // v7.10：持有收跌／空手收漲 篩選列
+    const shown=g.stocks.map((s,si)=>[s,si]).filter(p=>STKF==='hd'?hdDown(p[0]):STKF==='fu'?flUp(p[0]):true);
+    h+=shown.length?shown.map(p=>rc(p[0],cur,p[1])).join(''):'<div class="empty">本群組目前沒有符合的股票（需先按 ⚡ 掃描才有資料）</div>';
   }
   document.getElementById('main').innerHTML=h;
 }
@@ -2274,7 +2295,7 @@ function rc(s,gi,si,readonly=false){
   const ma=(val,lbl,p,near,dir)=> val
     ? `<span>${lbl} <b class="${maColor(p,val)}">${val}${dirMark(dir)}${(near&&dir==='up')?' 😊':(nearPress(p,val,dir)?' ⚠':'')}</b></span>`
     : `<span>${lbl} <b class="ma-na">—</b></span>`;
-  const down = d.action==='持有' && s.prev_price && s.price < s.prev_price;
+  const down = hdDown(s);   // v7.10：與原本相同的定義（日線持有＋今日收盤＜昨收），抽成共用函式
   let chgHtml='';
   if(s.prev_price){
     const diff=Math.round((s.price-s.prev_price)*100)/100;
@@ -2294,7 +2315,7 @@ function rc(s,gi,si,readonly=false){
         ${chgHtml}
       </div>
     </div>
-    <div class="card-meta">${dtag}${wtag}</div>
+    <div class="card-meta">${dtag}${wtag}${hdDown(s)?'<span class="tg tg-hdn" title="'+STK_TIP+'">持有收跌</span>':''}${flUp(s)?'<span class="tg tg-fup" title="'+STK_TIP+'">空手收漲</span>':''}</div>
     <div class="card-meta cl-meta" style="padding-bottom:7px;border-bottom:1px dashed rgba(122,168,208,.18);font-size:13.5px">
       ${s.prev2_price?`<span style="color:#caa84a">前日收 <b style="color:#ffd60a;font-weight:800">${s.prev2_price}</b></span>`:''}
       ${s.prev_price?`<span style="color:#caa84a">昨日收 <b style="color:#ffd60a;font-weight:800">${s.prev_price}</b></span>`:''}
@@ -5384,9 +5405,9 @@ function rptTmr(){
 
 // ════════ v7.8：今日漲幅／跌幅前50 ＋ 精選 3+5（多空都列）════════
 let xtab=null;  // null＝自選群組；'up'／'down'／'picks'＝v7.8 新分頁
-const XTABS=[['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5']];
+const XTABS=[['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5'],['dbl','🦶 雙腳候選清單']];
 function xsw(t){ xtab=t; renderTabs(); renderX(); window.scrollTo(0,0); }
-function renderX(){ if(xtab==='picks') renderPicks(); else renderMovers(xtab); }
+function renderX(){ if(xtab==='picks') renderPicks(); else if(xtab==='dbl') renderDbl(); else renderMovers(xtab); }
 
 // ── 漲跌幅前50 ──
 const MOV={up:null,down:null}, MOVLOAD={up:false,down:false}, MOVCARD={};
@@ -5793,6 +5814,96 @@ function renderPicks(){
       const plan=r.hot?g('短線',r.a)+'<br>'+g('波段',r.b):(r.style+r.side+'：進 '+pkF(r.entry)+' 目標 '+pkF(r.target)+' 停損 '+pkF(r.stop)+'（'+r.basis+'）RR '+r.rr.toFixed(1));
       return '<tr><td class="dm-id">'+x.id+'</td><td>'+x.name+'</td><td>'+x.grp+'</td><td>'+pkF(x.price)+'</td><td>'+r.why2+'</td><td>'+((x.rh&&x.rh.tags.join('、'))||'')+'</td><td class="why">'+plan+'</td></tr>'; }).join('')+'</table></div>';
   h+='<div class="x-note">規則：撐壓只用前高前低＋均線＋爆量K棒（不用 Pivot Point）；停損＝結構位且距離≤12%；風報比≥2，不足就改「等回踩支撐再接／等反彈壓力再空」；進場價離現價>8% 改列觀察。量價口訣例外：突破首根放量（量比≥1.5、創10日新高或突破布林上軌、訊號≤2天、乖離20≤10%）可追；乖離20>15% 或連漲≥3天的爆量才算「高位放量要跑」（門檻為系統自定）。</div>';
+  m.innerHTML=h;
+}
+
+
+// ════════ v7.10：持有收跌／空手收漲（資訊標籤，不是買賣訊號；不改評分、不改訊號）════════
+const STK_TIP='回測：單獨使用無明顯優勢（持有收跌隔天勝率47%、空手收漲隔天放空勝率48.8%），僅供參考，需搭配均線支撐/量價判斷';
+let STKF=null;   // null＝全部；'hd'＝只看持有收跌；'fu'＝只看空手收漲
+function hdDown(s){ return !!(s && s.daily && (s.daily.action||'空手')==='持有' && s.prev_price && s.price < s.prev_price); }
+function flUp(s){ return !!(s && s.daily && (s.daily.action||'空手')==='空手' && s.prev_price && s.price > s.prev_price); }
+function setStkF(v){ STKF=(STKF===v?null:v); render(); }
+function stkCounts(list){
+  const seen={}; let hd=0, fu=0, all=0;
+  (list||[]).forEach(s=>{ if(!s||!s.daily) return; if(s.id&&seen[s.id]) return; if(s.id) seen[s.id]=1; all++; if(hdDown(s)) hd++; if(flUp(s)) fu++; });
+  return {all:all,hd:hd,fu:fu};
+}
+function stkFilterBar(g){
+  const c=stkCounts(g.stocks||[]);
+  const seen={}, allS=[]; groups.forEach(x=>(x.stocks||[]).forEach(s=>{ if(s&&s.id&&!seen[s.id]){ seen[s.id]=1; allS.push(s); } }));
+  const t=stkCounts(allS);
+  return '<div class="flt-bar"><button class="flt-btn'+(STKF===null?' on':'')+'" onclick="setStkF(null)">全部 '+(g.stocks||[]).length+'</button>'
+    +'<button class="flt-btn'+(STKF==='hd'?' on':'')+'" onclick="setStkF('+"'hd'"+')" title="'+STK_TIP+'">持有收跌 '+c.hd+'</button>'
+    +'<button class="flt-btn'+(STKF==='fu'?' on':'')+'" onclick="setStkF('+"'fu'"+')" title="'+STK_TIP+'">空手收漲 '+c.fu+'</button></div>'
+    +'<div class="x-note">持有收跌＝系統日線狀態「持有」且今日收盤＜昨收；空手收漲＝系統日線狀態「空手」且今日收盤＞昨收（需先掃描才有資料）。全部自選群組合計：持有收跌 '+t.hd+' 檔、空手收漲 '+t.fu+' 檔。<br>'
+    +'<span style="color:#ff9f0a">ⓘ 這兩個只是資訊標籤，不是買賣訊號，不影響評分。'+STK_TIP+'。</span></div>';
+}
+
+// ════════ v7.10：雙腳候選清單（W底；只在大盤多頭時亮買點）════════
+let DBL=null, DBLBUSY=false, DBLMSG='';
+async function loadDbl(refresh){
+  if(DBLBUSY) return;
+  DBLBUSY=true; DBLMSG='喚醒伺服器…'; if(xtab==='dbl') renderDbl();
+  try{
+    await wakeServer();
+    DBLMSG='掃描中…（第一次約 1～2 分鐘，之後 30 分鐘內直接用快取）'; if(xtab==='dbl') renderDbl();
+    let got=null;
+    for(let i=0;i<160;i++){
+      const r=await fetch('/api/double-bottom'+((refresh&&i===0)?'?refresh=1':''),{signal:AbortSignal.timeout(60000)});
+      const j=await r.json();
+      if(j&&j.state==='ready'){ got=j; break; }
+      if(j&&j.state==='error'){ got={ok:false,error:j.error||'掃描失敗'}; break; }
+      DBLMSG='掃描全市場成交值前300＋自選股的日線… '+(j.done||0)+'/'+(j.total||'?')+'（已 '+(j.elapsed||0)+' 秒）';
+      if(xtab==='dbl') renderDbl();
+      await new Promise(rs=>setTimeout(rs,3000));
+    }
+    DBL=got||{ok:false,error:'等太久了，請稍後按「重新掃描」'};
+  }catch(e){ DBL={ok:false,error:'載入逾時或失敗，請按「重新掃描」再試'}; }
+  DBLBUSY=false;
+  if(xtab==='dbl') renderDbl();
+}
+function dblNum(v,d){ return v==null||isNaN(v)?'—':Number(v).toFixed(d==null?2:d); }
+function renderDbl(){
+  const m=document.getElementById('main');
+  if(!DBL && !DBLBUSY){ loadDbl(false); return; }
+  let h='<div class="grp-bar"><div class="x-title">🦶 雙腳候選清單（W底）</div>'
+    +'<button class="scan-btn" onclick="DBL=null;loadDbl(true)"'+(DBLBUSY?' disabled':'')+'>'+(DBLBUSY?'掃描中…':'↻ 重新掃描')+'</button></div>';
+  h+='<div class="x-note">雙腳＝W底：股價先跌到第一個低點 L1，反彈到「頸線」（兩腳之間的最高點），再回檔做第二個低點 L2（高於或接近 L1，不再破底），之後收盤站上頸線才算完成。'
+    +'停損放 L2 低點下 1%（結構低點）；目標用量度法＝頸線＋（頸線−兩腳較低者）。支撐壓力只用前高前低、均線、爆量K，不用 Pivot Point。<b>所有價位、風報比都是系統自動計算，不是保證。</b></div>';
+  if(DBLBUSY||!DBL){ m.innerHTML=h+'<div class="loading">'+(DBLMSG||'載入中…')+'</div>'; return; }
+  const D=DBL;
+  if(!D.ok){ m.innerHTML=h+'<div class="empty">'+(D.error||'載入失敗')+'</div>'; return; }
+  const R=D.regime||{}, bull=!!R.bull;
+  if(bull) h+='<div class="dbl-ban on">大盤多頭（波段方向 '+R.wave+'）：符合「首根突破＋停損≤12%＋風報比≥2」的雙腳才亮 🟢 買點（回測：多頭時平均 +4.7%）。</div>';
+  else h+='<div class="dbl-ban off">大盤非多頭，雙腳只列觀察、不亮買點（回測：空頭時平均 -3.2%）<br><span style="font-weight:400;font-size:12px">大盤波段方向：'
+    +(R.ok?R.wave+'（分 '+dblNum(R.score,0)+'／信心 '+(R.conf||'—')+'）':'抓不到大盤資料，保守視為非多頭')+'；只有「偏多」才算多頭。</span></div>';
+  const stale=(R.date&&D.stock_date&&R.date!==D.stock_date)?'<span style="color:#ff9f0a">⚠ 日期不同：'+(R.date<D.stock_date?'大盤資料較舊':'個股資料較舊')+'</span>':'兩邊同日';
+  const bs=D.by_status||{}, sk=D.skipped||{}, inf=D.info||{};
+  h+='<div class="pk-box">大盤資料日 <b>'+(R.date||'—')+'</b>（收盤 '+(R.close||'—')+'）／個股資料日 <b>'+(D.stock_date||'—')+'</b>'+(D.stale_n?'（另有 '+D.stale_n+' 檔資料日較舊）':'')+'　'+stale
+    +'<br>掃描 '+D.scanned+' 檔（成交值前300＋自選股 '+(inf.watch_added||0)+' 檔），找到候選 <b>'+D.n+'</b> 檔：已突破(首根) '+(bs['已突破']||0)+'、待突破頸線 '+(bs['待突破頸線']||0)+'、第二腳成形中 '+(bs['第二腳成形中']||0)+'、突破後回落／續漲(不追) '+((bs['突破後回落']||0)+(bs['突破後續漲']||0))
+    +'<br>條件齊全（首根突破＋停損≤12%＋風報比≥2）<b>'+D.n_qual+'</b> 檔；亮買點 <b style="color:#ff453a">'+D.n_buy+'</b> 檔；被大盤擋掉 '+D.n_suppressed+' 檔'
+    +'<br><span style="color:#7aa8d0">掃描耗時 '+D.scan_sec+' 秒，快取已 '+Math.round((D.age_sec||0)/60)+' 分鐘（30 分鐘內不重掃）；另排除：今天剛創新低的第二腳 '+(sk.today_low||0)+'、已跌破停損 '+(sk.stopped||0)+'、查無資料 '+(sk.nodata||0)+'</span></div>';
+  if(!D.cands.length){ m.innerHTML=h+'<div class="empty">目前沒有符合雙腳定義的股票</div>'; return; }
+  const stCls={'已突破':'s0','待突破頸線':'s1','第二腳成形中':'s2'};
+  h+='<div class="pk-wrap"><table class="pk-t" style="min-width:1250px"><tr><th>代號</th><th>名稱</th><th>狀態</th><th>L1 日期／價</th><th>頸線</th><th>L2 日期／價</th><th>現價</th><th>距頸線</th><th>量比</th><th>停損（L2×0.99）</th><th>目標（量度）</th><th>風報比</th><th>結論</th></tr>'
+    +D.cands.map(c=>{
+      const grey=(!bull||c.status==='突破後續漲'||c.status==='突破後回落')&&!c.buy;
+      const rr=c.rr==null?'—':'<span style="color:'+(c.rr_ok?'#ffd60a':'#ff9f0a')+'">'+c.rr.toFixed(2)+'</span>';
+      const stp=(c.stop_ok?dblNum(c.stop)+'（-'+c.stop_dist_pct+'%）':'<span style="color:#ff9f0a">不適用（-'+c.stop_dist_pct+'%）</span>')+'<br><small>距參考進場價 '+dblNum(c.entry_ref)+'</small>';
+      const vr=c.vol_ratio==null?'—':c.vol_ratio+'倍 '+c.vol_tag;
+      const verdict=c.buy?'<b style="color:#ff453a">🟢 買點</b>：'+c.verdict:(c.suppressed?'<b style="color:#c7c7cc">條件齊全，但大盤非多頭 → 不亮買點</b>':c.verdict);
+      return '<tr class="'+(c.buy?'dbl-buy':(grey?'dbl-grey':''))+'"><td class="dm-id">'+c.id+'</td><td>'+c.name+'</td>'
+        +'<td><span class="dbl-st '+(stCls[c.status]||'s3')+'">'+c.status+'</span>'+(c.break_date?'<br><small>突破日 '+c.break_date+'</small>':'')+'</td>'
+        +'<td>'+c.l1_date.slice(5)+'／'+dblNum(c.l1)+'</td><td>'+dblNum(c.neck)+'<br><small>'+c.neck_date.slice(5)+'</small></td>'
+        +'<td>'+c.l2_date.slice(5)+'／'+dblNum(c.l2)+(c.l2_shrink?'<br><small>L2量縮</small>':'')+'</td>'
+        +'<td>'+dblNum(c.close)+'</td><td>'+(c.dist_neck_pct>=0?'+':'')+c.dist_neck_pct+'%</td>'
+        +'<td>'+vr+(c.rhyme?'<br><small>'+c.rhyme+'（自算）</small>':'')+'</td>'
+        +'<td>'+stp+'</td><td>'+dblNum(c.target)+'</td><td>'+rr+'</td><td class="why">'+verdict+'</td></tr>'; }).join('')+'</table></div>';
+  h+='<div class="x-note">狀態：<b>第二腳成形中</b>＝L2 在最近3天內、還沒確認；<b>待突破頸線</b>＝L2 已確認、尚未收盤站上頸線；<b>已突破</b>＝今天是第一根收盤站上頸線（可追）；之前就突破的列「突破後續漲／回落」，不追。'
+    +'風報比＝（目標−參考進場價）÷（參考進場價−停損），參考進場價：已突破用現價、其他用頸線；&lt;2 顯示「風報比不足，等拉回」；停損距離 &gt;12% 顯示「不適用」，都不列買點。'
+    +'量比＝今日量÷前20日均量（≥1.5量增、≤0.8量縮）；口訣欄為自行計算（%B≥80高位、≤20低位）；首根突破放量屬例外，可追。'
+    +'<br>回測（3年、約380檔、含成本、已扣來回0.585%）：頸線突破版 20 日內平均 +3.9%，多頭 +4.7%、空頭 -3.2%；但勝率只有約四成、且「風報比≥2」幾乎篩光（387 筆只剩 2 筆），所以買點燈號會很少亮；股票池有存活者偏差，結果偏樂觀，僅供參考。</div>';
   m.innerHTML=h;
 }
 
@@ -7241,6 +7352,316 @@ def api_industry():
         return jsonify({'ok': bool(m), 'pending': pending, 'n': len(m), 'map': m})
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e), 'map': {}})
+
+
+
+# ════════════════════════════════════════════════════════════════════
+# v7.10：雙腳（W底）候選清單  /api/double-bottom（唯讀 GET）
+#   形態定義＝回測 bt2.py 的「頸線突破版」，邏輯逐字照搬（L1／頸線H／L2／30日內有效／停損 L2×0.99）
+#   股票池＝自選群組（/api/sync-load 唯讀）＋全市場成交值前300（收盤×股數估算）；Yahoo 日線 1 年
+#   背景執行緒掃描（避免 Render 30 秒逾時），前端輪詢進度；結果快取 30 分鐘
+#   買點燈號只在「大盤波段方向＝偏多」時亮；其餘只列觀察。所有數字都是系統自算
+# ════════════════════════════════════════════════════════════════════
+DBL_P1_WIN, DBL_P1_DROP, DBL_P1_LOOK = 10, 0.15, 60
+DBL_H_UP, DBL_PULL = 0.08, 0.05
+DBL_GAP_MIN, DBL_GAP_MAX = 10, 60
+DBL_P2_WIN = 3
+DBL_L2_LO, DBL_L2_HI_A = 0.97, 1.10
+DBL_STOP_MULT, DBL_MAX_STOP, DBL_EXPIRE, DBL_MIN_RR = 0.99, 0.12, 30, 2.0
+DBL_TOPN = 300
+_DBL = {'t': 0.0, 'data': None, 'running': False, 'done': 0, 'total': 0, 'err': '', 't0': 0.0}
+_DBL_LOCK = _threading.Lock()
+_DBL_TTL = 1800
+
+
+def _dbl_pivot_low(La, i, w):
+    n = len(La)
+    if i - w < 0 or i + w >= n:
+        return False
+    return La[i] < La[i - w:i].min() and La[i] <= La[i + 1:i + w + 1].min()
+
+
+def _dbl_find(La, Ha, A, V, last_open=True):
+    """回測 bt2.find_setups 的原樣搬移（還原價 La/Ha/A、成交量 V 皆為 numpy 陣列）"""
+    n = len(La)
+    out = []; used = set()
+    p1 = [i for i in range(DBL_P1_LOOK, n - DBL_P1_WIN)
+          if _dbl_pivot_low(La, i, DBL_P1_WIN) and La[i] <= (1 - DBL_P1_DROP) * A[i - DBL_P1_LOOK:i].max()]
+    for j in range(DBL_P1_LOOK + DBL_GAP_MIN, n):
+        confirmed = j + DBL_P2_WIN <= n - 1
+        if confirmed:
+            if not _dbl_pivot_low(La, j, DBL_P2_WIN):
+                continue
+        else:
+            if not last_open:
+                continue
+            if j - DBL_P2_WIN < 0 or not (La[j] < La[j - DBL_P2_WIN:j].min() and La[j] <= La[j + 1:].min() if j + 1 < n else La[j] < La[j - DBL_P2_WIN:j].min()):
+                continue
+        cand = [i for i in p1 if DBL_GAP_MIN <= j - i <= DBL_GAP_MAX and i not in used]
+        for i in sorted(cand, reverse=True):
+            hd = i + 1 + int(np.argmax(Ha[i + 1:j])) if j - i > 1 else None
+            if hd is None:
+                continue
+            H = Ha[hd]; L1 = La[i]; L2 = La[j]
+            if H < (1 + DBL_H_UP) * L1: continue
+            if j - hd < 3 or (H - L2) / H < DBL_PULL: continue
+            if La[i + 1:j].min() < DBL_L2_LO * L1: continue
+            if not (DBL_L2_LO * L1 <= L2 <= DBL_L2_HI_A * L1): continue
+            modeA = L2 > L1; modeB = abs(L2 / L1 - 1) <= 0.03
+            if not (modeA or modeB): continue
+            s0 = i - DBL_P1_LOOK + int(np.argmax(A[i - DBL_P1_LOOK:i]))
+            v1 = V[s0 + 1:i + 1].mean(); v2 = V[hd + 1:j + 1].mean()
+            used.add(i)
+            out.append(dict(i=i, hd=hd, j=j, L1=L1, H=H, L2=L2, A=bool(modeA), B=bool(modeB), shrink=bool(v2 < v1), confirmed=confirmed))
+            break
+    return out
+
+
+def _dbl_clean(x):
+    """去掉缺值與 Yahoo 幽靈K棒（量0、高=低、收=前收）；與回測 bt.clean 相同"""
+    x = x[~x['Adj Close'].isna() & ~x['Close'].isna()].copy()
+    x = x[~x.index.duplicated(keep='last')]
+    pc = x['Close'].shift(1)
+    ghost = (x['Volume'].fillna(0) == 0) & ((x['High'] - x['Low']).abs() < 1e-9) & ((x['Close'] - pc).abs() < 1e-9)
+    return x[~ghost]
+
+
+def _dbl_analyze(code, name, x):
+    """回傳這檔最新的一個候選（沒有回 (None, 原因)）。價位一律換算成最新原始價位尺度（÷最後一根還原係數）"""
+    if len(x) < 120:
+        return None, 'short'
+    A = x['Adj Close'].values.astype(float); C = x['Close'].values.astype(float)
+    f_all = A / C
+    La = x['Low'].values.astype(float) * f_all; Ha = x['High'].values.astype(float) * f_all
+    V = x['Volume'].fillna(0).values.astype(float)
+    dates = x.index; n = len(x)
+    f = A[-1] / C[-1]
+    found = [s for s in _dbl_find(La, Ha, A, V, True) if s['j'] >= n - 1 - DBL_EXPIRE]
+    if not found:
+        return None, 'none'
+    cnt = {'today_low': 0, 'stopped': 0}
+    best = None
+    for s in sorted(found, key=lambda z: -z['j']):
+        j = s['j']
+        if not s['confirmed'] and j >= n - 1:
+            cnt['today_low'] += 1; continue          # L2 就是今天這根新低：還沒有任何反彈確認，不列
+        stop_a = s['L2'] * DBL_STOP_MULT
+        if j + 1 < n and La[j + 1:].min() < stop_a:
+            cnt['stopped'] += 1; continue            # 之後已跌破 L2×0.99 → 形態作廢
+        best = s; break
+    if best is None:
+        return None, ('today_low' if cnt['today_low'] else 'stopped')
+    s = best; j = s['j']; H = s['H']; L1 = s['L1']; L2 = s['L2']
+    c = j + DBL_P2_WIN
+    t2 = None
+    if s['confirmed']:
+        for t in range(c, n):
+            if A[t] > H:
+                t2 = t; break
+    if not s['confirmed']:
+        status = '第二腳成形中'
+    elif t2 is None:
+        status = '待突破頸線'
+    elif t2 == n - 1:
+        status = '已突破'                                  # 今天就是第一根收盤站上頸線
+    elif A[-1] > H:
+        status = '突破後續漲'                              # 之前就突破了，今天不是第一根 → 不追
+    else:
+        status = '突破後回落'
+    close = float(C[-1])
+    H_r, L1_r, L2_r = H / f, L1 / f, L2 / f
+    stop = L2_r * DBL_STOP_MULT
+    entry = max(close, H_r)                                # 參考進場價：已突破用現價、尚未突破用頸線
+    stop_dist = (entry - stop) / entry
+    stop_ok = 0 < stop_dist <= DBL_MAX_STOP
+    target = H_r + (H_r - min(L1_r, L2_r))                 # 量度目標：頸線 + (頸線 − 兩腳較低者)
+    rr = (target - entry) / (entry - stop) if entry > stop else None
+    rr_ok = bool(rr is not None and rr >= DBL_MIN_RR)
+    vr = None
+    if n >= 22:
+        v20 = V[-21:-1].mean()
+        if v20 > 0:
+            vr = round(float(V[-1] / v20), 2)
+    vtag = '' if vr is None else ('量增' if vr >= 1.5 else ('量縮' if vr <= 0.8 else '量平'))
+    bbp = None
+    if n >= 22:
+        w = C[-22:]; mid = w.mean(); sd = w.std(); up, lo = mid + 2 * sd, mid - 2 * sd
+        if up > lo:
+            bbp = round(float((close - lo) / (up - lo) * 100), 0)
+    lvl = '' if bbp is None else ('高位' if bbp >= 80 else ('低位' if bbp <= 20 else '中位'))
+    first_break = (status == '已突破')
+    if first_break and vtag == '量增':
+        rhyme = '首根突破放量：可追（例外，不算高位放量要跑）'
+    elif lvl == '高位' and vtag == '量增':
+        rhyme = '高位放量要跑'
+    elif lvl == '高位' and vtag == '量縮':
+        rhyme = '高位無量要拿'
+    elif lvl == '低位' and vtag == '量增':
+        rhyme = '低位放量要跟'
+    elif lvl == '低位' and vtag == '量縮':
+        rhyme = '低位無量要等'
+    else:
+        rhyme = ''
+    qual = bool(first_break and stop_ok and rr_ok)          # 只差「大盤是否多頭」這一關
+    if not stop_ok:
+        verdict = '停損不適用（距離 >12%，不列買點）'
+    elif not rr_ok:
+        verdict = '風報比不足，等拉回'
+    elif status == '已突破':
+        verdict = '條件齊全（首根突破、停損≤12%、風報比≥2）'
+    elif status == '待突破頸線':
+        verdict = '等收盤站上頸線 %.2f 再看' % H_r
+    elif status == '第二腳成形中':
+        verdict = '等第二腳確認（L2 後第3天收盤）'
+    else:
+        verdict = '已過首根突破，不追'
+    mode = ('A' if s['A'] else '') + ('B' if s['B'] else '')
+    return {
+        'id': code, 'name': name, 'status': status, 'mode': mode, 'l2_shrink': bool(s['shrink']),
+        'l1_date': str(dates[s['i']].date()), 'l1': round(L1_r, 2),
+        'neck_date': str(dates[s['hd']].date()), 'neck': round(H_r, 2),
+        'l2_date': str(dates[j].date()), 'l2': round(L2_r, 2),
+        'break_date': str(dates[t2].date()) if t2 is not None else '',
+        'close': round(close, 2), 'dist_neck_pct': round((close / H_r - 1) * 100, 2),
+        'vol_ratio': vr, 'vol_tag': vtag, 'bb_pct': bbp, 'level': lvl, 'rhyme': rhyme,
+        'stop': round(stop, 2), 'stop_dist_pct': round(stop_dist * 100, 1), 'stop_ok': bool(stop_ok),
+        'entry_ref': round(entry, 2), 'target': round(target, 2), 'rr': (round(rr, 2) if rr is not None else None), 'rr_ok': rr_ok,
+        'qual': qual, 'verdict': verdict, 'last_date': str(dates[-1].date()),
+    }, ''
+
+
+def _dbl_universe():
+    u = _mv_universe()
+    rows = u['rows']
+    by_id = {r['id']: r for r in rows}
+    top = sorted(rows, key=lambda r: -(r['close'] * r['shares']))[:DBL_TOPN]
+    ids = [r['id'] for r in top]
+    watch = []
+    try:
+        j = http_requests.get(GAS_ENDPOINT, params={'action': 'load'}, timeout=15).json()
+        for row in (j.get('data') or []):
+            if isinstance(row[0], int) and row[0] < 98 and str(row[2]).strip():
+                i = str(row[2]).strip().upper()
+                if i not in watch:
+                    watch.append(i)
+    except Exception:
+        pass
+    n_w = 0
+    for i in watch:
+        if i in by_id and i not in ids:
+            ids.append(i); n_w += 1
+    uni = []
+    for i in ids:
+        r = by_id[i]
+        uni.append({'id': i, 'name': r['name'], 'ticker': i + ('.TWO' if r['market'] == '上櫃' else '.TW')})
+    return uni, {'universe_total': len(rows), 'top': len(top), 'watch': len(watch), 'watch_added': n_w,
+                 'date_twse': u['date_twse'], 'date_tpex': u['date_tpex']}
+
+
+def _dbl_scan():
+    st = _DBL
+    try:
+        uni, info = _dbl_universe()
+        st['total'] = len(uni); st['done'] = 0
+        cands, skipped = [], {'short': 0, 'none': 0, 'today_low': 0, 'stopped': 0, 'nodata': 0}
+        last_dates = {}
+        B = 40
+        for k in range(0, len(uni), B):
+            part = uni[k:k + B]
+            try:
+                df = yf.download([p['ticker'] for p in part], period='1y', auto_adjust=False, progress=False,
+                                 group_by='ticker', threads=True)
+            except Exception:
+                df = None
+            for p in part:
+                try:
+                    if df is None or df.empty:
+                        raise ValueError('nodata')
+                    if isinstance(df.columns, pd.MultiIndex):
+                        x = df[p['ticker']]
+                    else:
+                        x = df
+                    x = _dbl_clean(x[['Open', 'High', 'Low', 'Close', 'Adj Close', 'Volume']])
+                    if len(x) == 0:
+                        raise ValueError('nodata')
+                    last_dates[p['id']] = str(x.index[-1].date())
+                    res, why = _dbl_analyze(p['id'], p['name'], x)
+                    if res:
+                        cands.append(res)
+                    else:
+                        skipped[why] = skipped.get(why, 0) + 1
+                except Exception:
+                    skipped['nodata'] += 1
+            st['done'] = min(len(uni), k + B)
+        from collections import Counter as _Ctr
+        ld = _Ctr(last_dates.values())
+        stock_date = ld.most_common(1)[0][0] if ld else ''
+        stale_n = sum(v for d_, v in ld.items() if d_ != stock_date)
+        order = {'已突破': 0, '待突破頸線': 1, '第二腳成形中': 2, '突破後回落': 3, '突破後續漲': 4}
+        cands.sort(key=lambda c: (order.get(c['status'], 9), not c['qual'], abs(c['dist_neck_pct'])))
+        data = {'cands': cands, 'scanned': len(uni), 'skipped': skipped, 'info': info,
+                'stock_date': stock_date, 'stale_n': stale_n,
+                'scan_sec': round(time.time() - st['t0'], 1), 'made': time.time()}
+        with _DBL_LOCK:
+            st['data'] = data; st['t'] = time.time(); st['err'] = ''
+    except Exception as e:
+        st['err'] = str(e)
+    finally:
+        st['running'] = False
+
+
+def _dbl_market():
+    """取大盤自動計算結果（優先用 /api/market-calc 的快取；過期才重算）。回傳 (market dict 或 None)"""
+    c = _MK_CACHE
+    if c['data'] is not None and time.time() - c['t'] < _MK_TTL:
+        return c['data']
+    try:
+        with _MK_LOCK:
+            if c['data'] is not None and time.time() - c['t'] < 60:
+                return c['data']
+            data = mk_analyze()
+            c['data'] = data; c['t'] = time.time()
+            return data
+    except Exception:
+        return c['data']
+
+
+@app.route('/api/double-bottom', methods=['GET'])
+def api_double_bottom():
+    """雙腳候選清單（唯讀）。?refresh=1 強制重掃（60 秒內不重複）。state: running／ready／error"""
+    st = _DBL
+    refresh = request.args.get('refresh') == '1'
+    now = time.time()
+    with _DBL_LOCK:
+        fresh = st['data'] is not None and now - st['t'] < _DBL_TTL and not (refresh and now - st['t'] > 60)
+        if not fresh and not st['running']:
+            st['running'] = True; st['t0'] = now; st['done'] = 0; st['total'] = 0
+            _threading.Thread(target=_dbl_scan, daemon=True).start()
+        running = st['running']
+    if running:
+        return jsonify({'ok': True, 'state': 'running', 'done': st['done'], 'total': st['total'],
+                        'elapsed': int(now - st['t0'])})
+    if st['data'] is None:
+        return jsonify({'ok': False, 'state': 'error', 'error': st['err'] or '掃描失敗，請稍後再試'})
+    d = st['data']
+    M = _dbl_market() or {}
+    wave = M.get('波段方向') or ''
+    bull = (wave == '偏多')
+    reg = {'wave': wave or '—', 'score': M.get('波段分數'), 'conf': M.get('信心'), 'date': M.get('日期'),
+           'close': M.get('收盤'), 'bull': bull, 'ok': bool(M)}
+    cands = []
+    for c in d['cands']:
+        cc = dict(c); cc['buy'] = bool(c['qual'] and bull); cc['suppressed'] = bool(c['qual'] and not bull)
+        cands.append(cc)
+    cnt = {}
+    for c in cands:
+        cnt[c['status']] = cnt.get(c['status'], 0) + 1
+    return jsonify(_clean({'ok': True, 'state': 'ready', 'regime': reg, 'cands': cands, 'n': len(cands), 'by_status': cnt,
+                           'n_buy': sum(1 for c in cands if c['buy']), 'n_qual': sum(1 for c in cands if c['qual']),
+                           'n_suppressed': sum(1 for c in cands if c['suppressed']),
+                           'scanned': d['scanned'], 'skipped': d['skipped'], 'info': d['info'],
+                           'stock_date': d['stock_date'], 'stale_n': d['stale_n'], 'scan_sec': d['scan_sec'],
+                           'age_sec': int(time.time() - st['t']), 'error': st['err']}))
 
 
 @app.route('/')

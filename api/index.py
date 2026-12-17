@@ -1,4 +1,6 @@
 # 東東.STOCK - 即時追蹤 + 每日戰報整合版（後端與原 GA Stock v8 相同）
+# v7.13：新增「📐 姍氏布林」分頁（22T 布林可量化決策流程：中軌順勢多／下軌天地單候選／綜合評分0–100；防守均線、距下軌、5日量能、評分門檻可即時切換）；
+#        /api/batch 只新增欄位 bb22_mid/up/lo、bb22_mid_dir、above_bb22_mid、dist_bb22_lo_pct、bb22_pct、ma5d/ma10d(+_dir)、open_price、chg_pct、vol_ratio_5d、shan_*；原有欄位與訊號完全不變
 # v7.12：修正「今日漲幅前50／跌幅前50」上市資料停在前一天——上市改以證交所 MI_INDEX 為主要來源（備援 STOCK_DAY_ALL 開放資料，最後才用 OpenAPI STOCK_DAY_ALL）；
 #        上市資料日比上櫃舊時自動改試其他來源；快取中上市較舊時不沿用；「↻ 重新整理」（refresh=1）維持繞過快取
 # v7.11：全站可讀性改善（顏色加深、字略放大、徽章改飽和底色、雙腳灰列不再半透明）；新增首頁「今日決策」（三關：大盤能不能做多／錢在哪個族群／這檔能不能買，
@@ -127,6 +129,110 @@ def _clean(obj):
     if isinstance(obj, float) and (_math.isnan(obj) or _math.isinf(obj)):
         return None
     return obj
+
+
+# ════════ v7.13：姍氏布林（可量化決策流程；純資訊欄位，不改原本日線／週線訊號、評分、精選）════════
+# 22T 布林＝22 日均線 ± 2 倍「母體標準差」（ddof=0），與 v7.3 起的 bb_up/bb_mid/bb_low 完全同一套算法（看盤軟體 BBAND 22,2）。
+# 5 日量比 vol_ratio_5d＝今日量 ÷「前 5 日（不含今日）」均量——與既有 vol_ratio（今日量 ÷ 前 20 日均量、不含今日）同一種寫法。
+def _shan_dir(a, b):
+    try:
+        if a is None or b is None or b == 0: return 'flat'
+        r = (float(a) - float(b)) / abs(float(b))
+        if r > 1e-6: return 'up'
+        if r < -1e-6: return 'down'
+        return 'flat'
+    except Exception:
+        return 'flat'
+
+def shan_calc(close_d, open_s=None, vol_s=None, daily_action='', weekly_action='',
+              ma5_dir=None, ma10_dir=None):
+    """close_d：原始收盤價序列（已清理，最後一根＝最新交易日）；open_s／vol_s：同日期索引可對齊即可（缺值容錯）。
+    回傳 dict，全部是新增欄位；資料不足時對應欄位為 None／False，不會丟例外。"""
+    out = {'bb22_mid': None, 'bb22_up': None, 'bb22_lo': None, 'bb22_mid_dir': 'flat',
+           'above_bb22_mid': False, 'dist_bb22_lo_pct': None, 'bb22_pct': None,
+           'ma5d': None, 'ma10d': None, 'ma5d_dir': ma5_dir or 'flat', 'ma10d_dir': ma10_dir or 'flat',
+           'open_price': None, 'chg_pct': None, 'vol_ratio_5d': None,
+           'shan_checks': [], 'shan_score': None, 'shan_trend': False, 'shan_tiandi': False, 'shan_mode': ''}
+    try:
+        c = close_d.astype(float)
+        n = len(c)
+        if n < 6: return out
+        price = float(c.iloc[-1]); prev = float(c.iloc[-2])
+        out['chg_pct'] = round((price / prev - 1) * 100, 2) if prev else None
+        ma5 = float(c.iloc[-5:].mean()); out['ma5d'] = round(ma5, 2)
+        ma10 = float(c.iloc[-10:].mean()) if n >= 10 else None
+        ma20 = float(c.iloc[-20:].mean()) if n >= 20 else None
+        ma60 = float(c.iloc[-60:].mean()) if n >= 60 else None
+        out['ma10d'] = round(ma10, 2) if ma10 is not None else None
+        if ma5_dir is None:
+            out['ma5d_dir'] = _shan_dir(ma5, float(c.iloc[-8:-3].mean())) if n >= 8 else 'flat'
+        if ma10_dir is None and n >= 13:
+            out['ma10d_dir'] = _shan_dir(ma10, float(c.iloc[-13:-3].mean()))
+        # 今日開盤（缺值＝日K由60分K補上、沒有開盤價 → 用漲跌判斷收紅）
+        op = None
+        try:
+            if open_s is not None:
+                v = open_s.get(c.index[-1])
+                if v is not None and not pd.isna(v) and float(v) > 0: op = float(v)
+        except Exception:
+            op = None
+        out['open_price'] = round(op, 2) if op is not None else None
+        # 5 日量比
+        try:
+            if vol_s is not None:
+                va = vol_s.reindex(c.index).astype(float)
+                vt = va.iloc[-1]; v5 = va.iloc[-6:-1]
+                if not pd.isna(vt) and v5.notna().sum() == 5 and float(v5.mean()) > 0:
+                    out['vol_ratio_5d'] = round(float(vt) / float(v5.mean()), 2)
+        except Exception:
+            pass
+        # 22T 布林
+        if n >= 23:
+            w = c.iloc[-22:]; wy = c.iloc[-23:-1]
+            mid = float(w.mean()); sd = float(w.std(ddof=0)); mid_y = float(wy.mean())
+            up = mid + 2 * sd; lo = mid - 2 * sd
+            out['bb22_mid'] = round(mid, 2); out['bb22_up'] = round(up, 2); out['bb22_lo'] = round(lo, 2)
+            out['bb22_mid_dir'] = _shan_dir(mid, mid_y)
+            out['above_bb22_mid'] = bool(price > mid)
+            if lo > 0: out['dist_bb22_lo_pct'] = round((price - lo) / lo * 100, 2)
+            if up > lo: out['bb22_pct'] = round((price - lo) / (up - lo) * 100, 0)
+        else:
+            return out
+        dist = out['dist_bb22_lo_pct']; vr5 = out['vol_ratio_5d']; bbp = out['bb22_pct']
+        red = (price >= op) if op is not None else ((out['chg_pct'] or 0) >= 0)
+        checks = []
+        # 1 布林中軌位置與方向
+        p1 = (10 if out['above_bb22_mid'] else 0) + (10 if out['bb22_mid_dir'] == 'up' else 0)
+        checks.append({'k': 'mid', 'name': '布林中軌位置與方向', 'pts': p1,
+                       'note': ('站上22T中軌' if out['above_bb22_mid'] else '在22T中軌下') + '・中軌' + {'up': '向上', 'down': '向下', 'flat': '走平'}[out['bb22_mid_dir']]})
+        # 2 關鍵均線防守（後端固定用 5MA；前端可切 10MA／20MA 重新計分）
+        p2 = 20 if price > ma5 else 0
+        checks.append({'k': 'ma', 'name': '關鍵均線防守(日5T)', 'pts': p2, 'note': '收盤' + ('>' if p2 else '≤') + '5MA ' + str(round(ma5, 2))})
+        # 3 位置優勢：中軌～上軌之間且未過熱（22T %B ≤ 90），或距下軌 -2%～+3%（天地單候選區）
+        zone_trend = out['above_bb22_mid'] and bbp is not None and bbp <= 90
+        zone_lo = dist is not None and -2.0 <= dist <= 3.0
+        p3 = 20 if (zone_trend or zone_lo) else 0
+        checks.append({'k': 'pos', 'name': '位置優勢', 'pts': p3,
+                       'note': '中軌～上軌間、未貼上軌' if zone_trend else ('接近22T下軌（天地單區）' if zone_lo else ('貼近／突破上軌，過熱' if (bbp is not None and bbp > 90) else '中軌下、離下軌仍遠'))})
+        # 4 5 日量能
+        p4 = 0 if vr5 is None else (20 if vr5 >= 1.2 else (10 if vr5 >= 1.0 else 0))
+        checks.append({'k': 'vol', 'name': '5日量能', 'pts': p4, 'note': ('5日量比 ' + str(vr5) + '倍') if vr5 is not None else '無量能資料'})
+        # 5 結構基本確認：站上月線且（日線持有／買進 或 均線多頭排列）→20；只站上月線或週線持有／買進→10
+        da = daily_action or ''; wa = weekly_action or ''
+        bull_stack = ma20 is not None and ma60 is not None and ma5 > ma20 > ma60
+        above20 = ma20 is not None and price > ma20
+        if above20 and (da in ('買進', '持有') or bull_stack): p5 = 20; n5 = '站上月線＋' + ('日線' + da if da in ('買進', '持有') else '均線多頭排列')
+        elif above20 or wa in ('買進', '持有'): p5 = 10; n5 = '站上月線' if above20 else '週線' + wa
+        else: p5 = 0; n5 = '月線下、日週線都沒持有'
+        checks.append({'k': 'struct', 'name': '結構基本確認', 'pts': p5, 'note': n5})
+        out['shan_checks'] = checks
+        out['shan_score'] = int(p1 + p2 + p3 + p4 + p5)
+        out['shan_trend'] = bool(out['above_bb22_mid'] and out['bb22_mid_dir'] == 'up' and price > ma5 and vr5 is not None and vr5 >= 1.2)
+        out['shan_tiandi'] = bool(zone_lo and red)
+        out['shan_mode'] = '中軌順勢多' if out['shan_trend'] else ('天地單候選' if out['shan_tiandi'] else '')
+    except Exception:
+        pass
+    return out
 
 
 def get_signals(stock_id):
@@ -382,7 +488,12 @@ def get_signals(stock_id):
             pass
 
 
-        return {
+        # v7.13：姍氏布林欄位（純新增；任何錯誤都不影響原本欄位）
+        try:
+            _shan = shan_calc(close_d, _col_d('Open'), vol_s, d_action, w_action, ma5_dir, ma10_dir)
+        except Exception:
+            _shan = {}
+        _res = {
             'data_date':  (close_d.index[-1].date().isoformat() if hasattr(close_d.index[-1], 'date') else str(close_d.index[-1])),
             'price':      price,
             'prev_price': prev_price,
@@ -409,6 +520,9 @@ def get_signals(stock_id):
             'vol_ratio':   vol_ratio,
             'weekly':     {'signal': w_signal, 'action': w_action, 'days': w_days},
         }
+        for _k, _v in (_shan or {}).items():
+            if _k not in _res: _res[_k] = _v   # 只新增、不覆蓋既有欄位
+        return _res
     except:
         return None
 
@@ -1958,13 +2072,30 @@ details.dec-fold > summary + * { margin-top: 10px; }
 .more-btn { background: #1a2f4a; border: 1px solid var(--line); color: var(--text); font-family: inherit; font-size: 15.5px; font-weight: 700; padding: 12px 10px; border-radius: 11px; cursor: pointer; text-align: left; }
 .more-btn.on { border-color: var(--accent); color: var(--accent); }
 .more-btn.full { grid-column: 1 / -1; }
+
+/* ════════ v7.13：📐 姍氏布林（22T 布林量化篩選；純資訊，不改原本訊號）════════ */
+.shan-modes{display:flex;gap:6px;margin:6px 14px;flex-wrap:wrap;}
+.shan-mbtn{flex:1;min-width:96px;padding:8px 6px;border-radius:10px;border:1px solid #1e3a5f;background:#0e1c30;color:#9fb6cc;font-size:12.5px;font-weight:700;cursor:pointer;}
+.shan-mbtn.on{background:#173a5e;border-color:#38bdf8;color:#fff;}
+.shan-ctl{margin:6px 14px;padding:8px 10px;background:#0e1c30;border:1px solid #1e3a5f;border-radius:10px;font-size:12px;color:#cdd9e5;line-height:2;}
+.shan-ctl .lb{color:#7aa8d0;margin-right:4px;}
+.shan-ctl select{background:#132338;color:#e6edf3;border:1px solid #2a4a6b;border-radius:6px;padding:2px 4px;font-size:12px;margin-right:10px;}
+.shan-ctl label{margin-right:10px;white-space:nowrap;}
+.shan-tag{display:inline-block;padding:1px 7px;border-radius:6px;font-size:11px;font-weight:800;margin:1px 3px 1px 0;white-space:nowrap;}
+.shan-tag.tr{background:rgba(255,69,58,.2);color:#ff6b6b;}
+.shan-tag.td{background:rgba(56,189,248,.18);color:#38bdf8;}
+.shan-tag.hot{background:rgba(255,159,10,.18);color:#ff9f0a;}
+.shan-sc{font-weight:800;font-size:13px;}
+.shan-bd{display:block;font-size:10px;color:#7f9bb8;white-space:nowrap;}
+.shan-help{margin:6px 14px;padding:8px 12px;background:#0e1c30;border:1px solid #1e3a5f;border-radius:10px;font-size:12px;color:#b8c7d6;line-height:1.75;}
+.shan-help summary{cursor:pointer;color:#ffd60a;font-weight:700;}
 </style>
 </head>
 <body>
 
 <div class="hdr">
   <div class="hdr-top">
-    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.12</span></div>
+    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.13</span></div>
     <div class="hdr-btns" id="trackBtns">
       <button class="hbtn" onclick="toggleSigHelp()">❔ 說明</button>
       <button class="hbtn" id="btnLoad" onclick="loadCloud()">⬇ 載雲端</button>
@@ -2704,6 +2835,7 @@ async function scan(gi){
         s.new_low_10=r.new_low_10; s.vol_ratio=r.vol_ratio; s.data_date=r.data_date;
         s.bb_up=r.bb_up; s.bb_mid=r.bb_mid; s.bb_low=r.bb_low;
         s.bb_pct=r.bb_pct; s.bb_bw=r.bb_bw; s.bb_state=r.bb_state;
+        SHAN_KEYS.forEach(k=>{ if(r[k]!==undefined) s[k]=r[k]; });   // v7.13：姍氏布林欄位（只存數值，不存說明文字，快照不會變太大）
         s.name=r.name||'';
         hs.push({id:s.id,price:r.price,daily:r.daily,weekly:r.weekly});
       }
@@ -5637,9 +5769,9 @@ function rptTmr(){
 
 // ════════ v7.8：今日漲幅／跌幅前50 ＋ 精選 3+5（多空都列）════════
 let xtab=null;  // null＝自選群組；'up'／'down'／'picks'＝v7.8 新分頁
-const XTABS=[['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5'],['dbl','🦶 雙腳候選清單']];
+const XTABS=[['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5'],['dbl','🦶 雙腳候選清單'],['shan','📐 姍氏布林']];  // v7.13：新增姍氏布林
 function xsw(t){ xtab=t; renderTabs(); renderX(); window.scrollTo(0,0); }
-function renderX(){ if(xtab==='picks') renderPicks(); else if(xtab==='dbl') renderDbl(); else renderMovers(xtab); }
+function renderX(){ if(xtab==='picks') renderPicks(); else if(xtab==='dbl') renderDbl(); else if(xtab==='shan') renderShan(); else renderMovers(xtab); }
 
 // ── 漲跌幅前50 ──
 const MOV={up:null,down:null}, MOVLOAD={up:false,down:false}, MOVCARD={};
@@ -6136,6 +6268,122 @@ function renderDbl(){
     +'風報比＝（目標−參考進場價）÷（參考進場價−停損），參考進場價：已突破用現價、其他用頸線；&lt;2 顯示「風報比不足，等拉回」；停損距離 &gt;12% 顯示「不適用」，都不列買點。'
     +'量比＝今日量÷前20日均量（≥1.5量增、≤0.8量縮）；口訣欄為自行計算（%B≥80高位、≤20低位）；首根突破放量屬例外，可追。'
     +'<br>回測（3年、約380檔、含成本、已扣來回0.585%）：頸線突破版 20 日內平均 +3.9%，多頭 +4.7%、空頭 -3.2%；但勝率只有約四成、且「風報比≥2」幾乎篩光（387 筆只剩 2 筆），所以買點燈號會很少亮；股票池有存活者偏差，結果偏樂觀，僅供參考。</div>';
+  m.innerHTML=h;
+}
+
+// ════════ v7.13：📐 姍氏布林（22T 布林可量化決策流程）════════
+// 資料來源：自選群組已掃描的 /api/batch 結果（新增欄位 bb22_*、ma5d、vol_ratio_5d…）。參數切換只在瀏覽器重算，不重新抓資料、不做任何 POST。
+// 純資訊篩選：不改原本日線／週線買賣訊號、精選3+5、今日決策的任何結果。
+const SHAN_KEYS=['bb22_mid','bb22_up','bb22_lo','bb22_mid_dir','above_bb22_mid','dist_bb22_lo_pct','bb22_pct',
+  'ma5d','ma10d','ma5d_dir','ma10d_dir','open_price','chg_pct','vol_ratio_5d','shan_score','shan_trend','shan_tiandi','shan_mode'];
+let SHAN={mode:'A',ma:5,lo:3,vol:1.2,min:0,aUp:true,bRed:true,bMA:false,bVol:true,busy:false,msg:''};
+function shanSet(k,v){ SHAN[k]=v; renderShan(); }
+function shanDirTxt(d){ return d==='up'?'<span style="color:#ff6b6b">↑</span>':d==='down'?'<span style="color:#30d158">↓</span>':'<span style="color:#9fb6cc">→</span>'; }
+function shanUniverse(){
+  const seen={}, out=[]; let stale=0, nodata=0;
+  groups.slice(0,10).forEach(g=>(g.stocks||[]).forEach(s=>{
+    if(!s||!s.id||seen[s.id]) return; seen[s.id]=1;
+    if(!s.price){ nodata++; return; }
+    if(s.bb22_mid==null){ stale++; return; }
+    out.push(s);
+  }));
+  return {list:out, stale:stale, nodata:nodata};
+}
+function shanEval(s,P){
+  const price=s.price;
+  const ma5=(s.ma5d!=null?s.ma5d:s.ma5), ma10=(s.ma10d!=null?s.ma10d:s.ma10), ma20=s.ma20;
+  const defMA = P.ma===10?ma10 : P.ma===20?ma20 : P.ma===5?ma5 : null;
+  const defName = P.ma===10?'10MA':P.ma===20?'20MA':P.ma===5?'5T':'不限';
+  const holdMA = P.ma===0 ? true : (defMA!=null && price>defMA);
+  const scoreMA = P.ma===0 ? ma5 : defMA;                       // 「不限」時評分仍用 5MA
+  const vr5=s.vol_ratio_5d, dist=s.dist_bb22_lo_pct, bbp=s.bb22_pct;
+  const volOK = P.vol===0 ? true : (vr5!=null && vr5>=P.vol);
+  const above=!!s.above_bb22_mid, dirUp=s.bb22_mid_dir==='up';
+  const chg = s.chg_pct!=null ? s.chg_pct : (s.prev_price? (price/s.prev_price-1)*100 : 0);
+  const red = s.open_price!=null ? price>=s.open_price : chg>=0;
+  const p1=(above?10:0)+(dirUp?10:0);
+  const p2=(scoreMA!=null && price>scoreMA)?20:0;
+  const zT = above && bbp!=null && bbp<=90;
+  const zL = dist!=null && dist>=-2 && dist<=P.lo;
+  const p3=(zT||zL)?20:0;
+  const p4= vr5==null?0 : vr5>=1.2?20 : vr5>=1.0?10 : 0;
+  const da=(s.daily||{}).action||'', wa=(s.weekly||{}).action||'';
+  const above20 = ma20!=null && price>ma20;
+  const stack = ma5!=null && ma20!=null && s.ma60d!=null && ma5>ma20 && ma20>s.ma60d;
+  const p5 = (above20 && (da==='買進'||da==='持有'||stack)) ? 20 : (above20 || wa==='買進' || wa==='持有') ? 10 : 0;
+  const score=p1+p2+p3+p4+p5;
+  const isA = above && (!P.aUp||dirUp) && holdMA && volOK;
+  const isB = zL && (!P.bRed||red) && (!P.bMA||holdMA) && (!P.bVol||volOK);
+  return {s:s,price:price,chg:chg,red:red,defMA:defMA,defName:defName,holdMA:holdMA,vr5:vr5,dist:dist,bbp:bbp,
+    p:[p1,p2,p3,p4,p5],score:score,isA:isA,isB:isB,zT:zT,zL:zL,hot:(bbp!=null&&bbp>90),da:da,wa:wa};
+}
+async function shanLoadCloud(){
+  if(SHAN.busy) return;
+  SHAN.busy=true; SHAN.msg='讀取雲端自選股掃描快照（唯讀）…'; renderShan();
+  try{ await wakeServer(); await decFetchCloud(); SHAN.msg=''; }
+  catch(e){ SHAN.msg='讀取失敗，請稍後再試，或到自選群組按 ⚡ 掃描'; }
+  SHAN.busy=false; renderShan();
+}
+function renderShan(){
+  const m=document.getElementById('main'); if(!m) return;
+  const P=SHAN, U=shanUniverse();
+  const ev=U.list.map(s=>shanEval(s,P));
+  let rows;
+  if(P.mode==='A') rows=ev.filter(x=>x.isA && x.score>=P.min).sort((a,b)=>b.score-a.score||(b.vr5||0)-(a.vr5||0));
+  else if(P.mode==='B') rows=ev.filter(x=>x.isB && x.score>=P.min).sort((a,b)=>a.dist-b.dist);
+  else rows=ev.filter(x=>x.score>=P.min).sort((a,b)=>b.score-a.score);
+  const dates=[...new Set(U.list.map(s=>s.data_date).filter(Boolean))].sort();
+  const sel=(k,opts)=>'<select onchange="shanSet(\\''+k+'\\',Number(this.value))">'+opts.map(([v,l])=>'<option value="'+v+'"'+(P[k]===v?' selected':'')+'>'+l+'</option>').join('')+'</select>';
+  const chk=(k,l)=>'<label><input type="checkbox"'+(P[k]?' checked':'')+' onchange="shanSet(\\''+k+'\\',this.checked)"> '+l+'</label>';
+  let h='<div class="grp-bar"><div class="x-title">📐 姍氏布林（22T 布林量化篩選）</div></div>';
+  h+='<div class="x-note">用自選群組已掃描的資料，在瀏覽器即時篩選（切換參數不重新抓資料）。<b>只是篩選工具，不是買賣訊號</b>；原本的日線／週線訊號、精選3+5 都沒有改。</div>';
+  h+='<div class="shan-modes">'
+    +[['A','A 中軌順勢多'],['B','B 下軌天地單候選'],['ALL','全部（依評分）']].map(([k,l])=>'<button class="shan-mbtn'+(P.mode===k?' on':'')+'" onclick="shanSet(\\'mode\\',\\''+k+'\\')">'+l+'</button>').join('')+'</div>';
+  h+='<div class="shan-ctl">'
+    +'<span class="lb">防守均線</span>'+sel('ma',[[5,'日5T (5MA)'],[10,'10MA'],[20,'20MA'],[0,'不限']])
+    +'<span class="lb">5日量能</span>'+sel('vol',[[0,'不限'],[1,'≥1.0x'],[1.2,'≥1.2x'],[1.5,'≥1.5x']])
+    +'<span class="lb">最低評分</span>'+sel('min',[[0,'不限'],[60,'≥60'],[80,'≥80']])
+    +(P.mode==='A' ? chk('aUp','要求中軌向上') : '')
+    +(P.mode==='B' ? '<br><span class="lb">距下軌上限</span>'+sel('lo',[[2,'2%'],[3,'3%'],[5,'5%']])
+      +chk('bRed','要求收紅')+chk('bMA','要求站上防守均線')+chk('bVol','要求量能達標') : '')
+    +'</div>';
+  const rule = P.mode==='A' ? 'A 條件：收盤站上 22T 中軌'+(P.aUp?' ＋ 中軌向上':'')+' ＋ 收盤站上防守均線（'+(P.ma?P.ma===5?'日5T':P.ma+'MA':'不限')+'）＋ 5日量比 '+(P.vol?'≥'+P.vol+'x':'不限')
+    : P.mode==='B' ? 'B 條件：收盤距 22T 下軌 −2%～+'+P.lo+'%'+(P.bRed?' ＋ 收紅（收≥開；沒開盤價用漲跌≥0）':'')+(P.bMA?' ＋ 站上防守均線':'')+(P.bVol?' ＋ 量能達標':'')+'（離下軌由近到遠排序）'
+    : '全部已掃描股票，依綜合評分排序';
+  h+='<div class="pk-box">'+rule+(P.min?'；評分 ≥'+P.min:'')+'<br>符合 <b>'+rows.length+'</b> 檔／已掃描 '+U.list.length+' 檔'
+    +(dates.length?'｜資料日 '+dates[dates.length-1]+(dates.length>1?'（另有較舊：'+dates[0]+'）':''):'')
+    +(U.stale?'<br><span style="color:#ff9f0a">⚠ '+U.stale+' 檔是 v7.13 之前的掃描資料（沒有 22T 欄位），到自選群組按 ⚡ 掃描後才會出現</span>':'')
+    +'</div>';
+  if(P.msg) h+='<div class="loading">'+P.msg+'</div>';
+  if(!U.list.length && !U.stale){
+    h+='<div class="empty">還沒有掃描資料。<br><button class="scan-btn" onclick="shanLoadCloud()"'+(P.busy?' disabled':'')+'>⬇ 讀雲端掃描快照</button>　或到自選群組按 ⚡ 掃描</div>';
+  } else if(!rows.length){
+    h+='<div class="empty">目前沒有符合條件的股票（可放寬防守均線、量能或評分門檻）</div>';
+  } else {
+    h+='<div class="pk-wrap"><table class="pk-t" style="min-width:760px"><tr><th>股票</th><th>收盤／漲跌</th><th>22T 中軌</th><th>距下軌</th><th>防守('+(rows[0].defName)+')</th><th>5日量比</th><th>評分</th><th>標籤</th><th>日／週線</th></tr>'
+      +rows.map(x=>{
+        const s=x.s, cc=x.chg>0?'#ff453a':x.chg<0?'#30d158':'#cdd9e5';
+        const tags=(x.isA&&x.p[0]===20?'<span class="shan-tag tr">中軌順勢多</span>':'')+(x.zL&&x.red?'<span class="shan-tag td">天地單候選</span>':'')+(x.hot?'<span class="shan-tag hot">貼上軌過熱</span>':'');
+        const ma = P.ma===0 ? '<span style="color:#9fb6cc">不限</span>' : (x.defMA==null?'—':(x.holdMA?'<span style="color:#ff6b6b">✓ 守住</span>':'<span style="color:#30d158">✗ 跌破</span>')+'<span class="shan-bd">'+pkF(x.defMA)+'</span>');
+        return '<tr><td><b>'+decEsc(s.id)+'</b><span class="shan-bd">'+decEsc(s.name||'')+'</span></td>'
+          +'<td>'+pkF(x.price)+'<span class="shan-bd" style="color:'+cc+'">'+(x.chg>0?'+':'')+x.chg.toFixed(2)+'%'+(x.red?' 紅K':' 黑K')+'</span></td>'
+          +'<td>'+pkF(s.bb22_mid)+' '+shanDirTxt(s.bb22_mid_dir)+'<span class="shan-bd">'+(s.above_bb22_mid?'站上':'在下方')+'・上 '+pkF(s.bb22_up)+'</span></td>'
+          +'<td>'+(x.dist==null?'—':(x.dist>0?'+':'')+x.dist.toFixed(2)+'%')+'<span class="shan-bd">下軌 '+pkF(s.bb22_lo)+'</span></td>'
+          +'<td>'+ma+'</td>'
+          +'<td>'+(x.vr5==null?'—':x.vr5+'x')+'</td>'
+          +'<td><span class="shan-sc" style="color:'+(x.score>=80?'#ff6b6b':x.score>=60?'#ffd60a':'#9fb6cc')+'">'+x.score+'</span><span class="shan-bd">中'+x.p[0]+' 均'+x.p[1]+' 位'+x.p[2]+' 量'+x.p[3]+' 構'+x.p[4]+'</span></td>'
+          +'<td>'+(tags||'<span style="color:#6f8fae">—</span>')+'</td>'
+          +'<td>'+decEsc(x.da||'—')+'／'+decEsc(x.wa||'—')+'</td></tr>';
+      }).join('')+'</table></div>';
+  }
+  h+='<details class="shan-help"><summary>📖 使用說明與風險提醒</summary>'
+    +'<b>22T 布林是什麼？</b>中軌＝最近 22 根日K收盤的平均（約一個月）；上軌／下軌＝中軌 ± 2 倍標準差。股價大部分時間在上下軌之間：站上中軌且中軌向上＝短線偏多；跌到下軌附近＝短線跌深。<br>'
+    +'<b>模式 A 中軌順勢多：</b>順勢做多候選。站上中軌、中軌翻上、守住防守均線、量能放大。出場紀律建議：收盤跌破防守均線（或中軌）隔天出。<br>'
+    +'<b>模式 B 下軌天地單候選：</b>接近下軌又收紅的「低接」候選，屬<b>逆勢</b>操作，一定要先設停損（例如跌破當天低點或 −6%），不攤平。<br>'
+    +'<b>綜合評分（0–100，每項 20 分）：</b>①中軌：站上 +10、向上 +10　②防守均線：收盤在上 +20（跟著上面的設定切換）　③位置：在中軌～上軌之間且沒貼上軌（22T %B ≤90），或距下軌 −2%～設定上限 +20　④5日量比 ≥1.2 +20、1.0～1.2 +10　⑤結構：站上月線且日線持有／買進或均線多頭排列 +20；只站上月線或週線持有 +10。<br>'
+    +'<b>5日量比：</b>今天成交量 ÷ 前 5 個交易日（不含今天）平均量。<br>'
+    +'<b>風險提醒：</b>原群組多用在台指期 <b>15 分K 盤中</b>，這裡是台股<b>日K 盤後</b>量化版，週期不同、效果不一定一樣。目前依雙軌制：多頭盤仍以四步法＋八大心法為主，非多頭盤以 10MA 規則為主；本分頁只當輔助確認，先看回測結果再決定要不要加重。'
+    +'</details>';
   m.innerHTML=h;
 }
 

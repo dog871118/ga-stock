@@ -1,4 +1,5 @@
 # 東東.STOCK - 即時追蹤 + 每日戰報整合版（後端與原 GA Stock v8 相同）
+# v7.16：「🎯 RS 主流多空雷達」升級為全市場動態掃描（自動抓取證交所＋櫃買中心全市場 ~1,992 檔、35 個官方產業，動態鎖定成交值前 250 名＋漲跌幅前 50 名，絕不寫死名單；新增創 20 日新高／爆量破 20 日低熱門族群統計，官方行情失敗時自動備援 108 檔池）
 # v7.15：新增「🎯 RS 主流多空雷達」分頁與唯讀 /api/rs-radar（6年跨產業108檔零後見之明回測3條骨幹：大盤 DC20＋EMA20/60 三態開關、多頭創20日新高 RS 前5強＋MA20 出場、空頭爆量1.5x破20日低 RS 最弱前5弱＋20日高/+8%停損，15分鐘快取）；自選股上方強化可點擊 KPI 篩選卡「持有＋收跌（多頭未壞・拉回低接觀察）」「空手＋收漲（空手反彈觀察）」
 # v7.14：「今日決策」第 1 關改直接依大盤日線寶塔／收盤價訊號（買進・持有＝綠燈可做多；賣出・空手＝紅燈），
 #        不再因波段方向偏空把寶塔買進／持有蓋成「觀望」；今日決策頁不再顯示「觀望」
@@ -2126,6 +2127,15 @@ details.dec-fold > summary + * { margin-top: 10px; }
 .rs-badge{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:#162b45;color:#9cc2e6;}
 .rs-quick-btn{display:inline-flex;align-items:center;gap:6px;margin-top:8px;background:#132a46;color:#ffd60a;border:1px solid rgba(255,214,10,.55);border-radius:10px;padding:7px 12px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;}
 .rs-quick-btn:hover{background:#1b3b62;}
+.rs-mode-badge{display:inline-flex;align-items:center;gap:6px;margin:8px 14px 4px;padding:6px 11px;border-radius:9px;font-size:12px;font-weight:700;background:#0e223a;border:1px solid #254b75;color:#8cd3ff;line-height:1.5;}
+.rs-mode-badge.fb{background:#2a1f0b;border-color:#7a5818;color:#ffd60a;}
+.rs-heat-box{margin:8px 14px;padding:9px 12px;border-radius:10px;background:#0c1829;border:1px solid #1a3150;}
+.rs-heat-title{font-size:12px;font-weight:800;color:#cfe0f0;margin-bottom:6px;}
+.rs-heat-pills{display:flex;flex-wrap:wrap;gap:6px;}
+.rs-heat-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;}
+.rs-heat-pill.long{background:rgba(255,69,58,.16);border:1px solid rgba(255,107,107,.45);color:#ff9b96;}
+.rs-heat-pill.short{background:rgba(48,209,88,.14);border:1px solid rgba(48,209,88,.45);color:#7ae89b;}
+.rs-heat-pill small{opacity:.8;font-weight:500;}
 
 </style>
 </head>
@@ -2133,7 +2143,7 @@ details.dec-fold > summary + * { margin-top: 10px; }
 
 <div class="hdr">
   <div class="hdr-top">
-    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.15</span></div>
+    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.16</span></div>
     <div class="hdr-btns" id="trackBtns">
       <button class="hbtn" onclick="toggleSigHelp()">❔ 說明</button>
       <button class="hbtn" id="btnLoad" onclick="loadCloud()">⬇ 載雲端</button>
@@ -6264,11 +6274,11 @@ function stkFilterBar(g){
     +'<div class="x-note">點選上方卡片可即時篩選本群組（再點一次取消）。<b>持有＋收跌</b>＝寶塔線仍在「持有」且今日收盤＜昨收；<b>空手＋收漲</b>＝寶塔線「空手」且今日收盤＞昨收。</div>';
 }
 
-// ════════ v7.15：🎯 RS 主流多空雷達（6年零後見之明回測 3 條骨幹，點開才載入）════════
+// ════════ v7.16：🎯 RS 主流多空雷達（全市場動態掃描 35 產業｜6年零後見之明回測 3 條骨幹，點開才載入）════════
 let RSR=null, RSBUSY=false, RSMSG='';
 async function loadRsRadar(refresh){
   if(RSBUSY) return;
-  RSBUSY=true; RSMSG='喚醒伺服器並掃描 108 檔跨產業流動性主流池…（首次約 10～25 秒，之後 15 分鐘內用快取）';
+  RSBUSY=true; RSMSG='喚醒伺服器並進行全市場動態掃描（上市櫃 35 產業活躍股）…（首次約 10～25 秒，之後 15 分鐘內用快取）';
   if(xtab==='rs') renderRsRadar();
   try{
     await wakeServer();
@@ -6285,6 +6295,13 @@ async function loadRsRadar(refresh){
 function rsFmt(v,d){ return v==null||isNaN(v)?'—':Number(v).toFixed(d==null?2:d); }
 function rsPct(v){ if(v==null||isNaN(v)) return '—'; const n=Number(v); return (n>=0?'+':'')+n.toFixed(2)+'%'; }
 function rsChgCls(v){ return v==null||isNaN(v)?'':(Number(v)>=0?'c-buy':'c-sell'); }
+function renderRsHeatPills(list, kind){
+  if(!list || !list.length) return '<span style="font-size:11.5px;color:#7aa8d0">今日無符合條件族群</span>';
+  return list.map(s=>{
+    const tip=(s.top_stocks&&s.top_stocks.length)?('代表：'+s.top_stocks.join('、')):'';
+    return '<span class="rs-heat-pill '+kind+'" title="'+decEsc(tip)+'">'+decEsc(s.sector)+' <b>'+s.count+'</b> 檔 <small>(均RS '+rsPct(s.avg_rs)+')</small></span>';
+  }).join('');
+}
 function renderRsTable(rows, mode){
   if(!rows || !rows.length){
     return '<div class="empty" style="padding:14px">'+(mode==='long'?'今日無符合「創 20 日新高」之多頭突破股':mode==='long_watch'?'今日無距離 20 日新高 3% 內之觀察股':mode==='short'?'今日無符合「爆量 ≥1.5x 破 20 日低」之放空股':'今日無接近 20 日低點之弱勢觀察股')+'</div>';
@@ -6329,6 +6346,13 @@ function renderRsRadar(){
   }
   const M=D.market||{}, st=D.stats||{};
   const reg=M.regime||'cash';
+  const sm=D.scan_mode||st.scan_mode||'full_market_dynamic';
+  const isDyn=(sm==='full_market_dynamic');
+  h+='<div class="rs-mode-badge'+(isDyn?'':' fb')+'">'
+    +(isDyn
+      ? '🌐 全市場動態掃描（上市櫃 35 產業｜全市場 '+(st.full_market_count||0)+' 檔 → 活躍池 '+(st.active_pool_count||st.scanned||0)+' 檔 → 均量≥1億 '+(st.liquid||0)+' 檔）'
+      : '⚠️ 備援掃描模式（固定 108 檔池｜官方盤後快照暫時無法取得）')
+    +'</div>';
   h+='<div class="rs-ban '+reg+'">'
     +'<div class="rs-ban-h"><span>'+decEsc(M.regime_label||'—')+'</span><span class="rs-badge">資料日 '+decEsc(D.data_date||'—')+'</span></div>'
     +'<div class="rs-ban-sub">'+decEsc(M.action_note||'')+'</div>'
@@ -6338,11 +6362,18 @@ function renderRsRadar(){
       +'<div class="rs-kpi"><small>明日翻多 / 翻空關卡</small><b>'+rsFmt(M.dc20_hi,0)+' / '+rsFmt(M.dc20_lo,0)+'</b></div>'
       +'<div class="rs-kpi"><small>EMA20 vs EMA60</small><b>'+rsFmt(M.ema20,0)+' vs '+rsFmt(M.ema60,0)+'</b> <small style="display:inline">'+(M.is_struct_bear?'(結構空)':'(結構多)')+'</small></div>'
     +'</div></div>';
-  h+='<div class="rs-rules"><b>3 條極簡骨幹（6年跨產業 108 檔零後見之明回測，年年正報酬）</b><br>'
+  h+='<div class="rs-rules"><b>3 條極簡骨幹（全市場 35 產業動態掃描｜6年零後見之明回測，年年正報酬）</b><br>'
     +'① <b>大盤開關</b>：DC20 翻多做多、翻空清光多單；僅 DC20 翻空且 EMA20＜EMA60 才放空，翻多立刻強補。<br>'
     +'② <b>當下選股（20日均成交值 ≥ 1 億，最多 5 檔）</b>：多頭＝創 20 日新高 RS 最強前 5 檔；空頭＝爆量 ≥ 1.5x 破 20 日低 RS 最弱前 5 檔。<br>'
     +'③ <b>紀律出場</b>：多單收盤破 MA20（或大盤翻空強清）；空單站上 20 日高、單筆 +8% 硬停損（或大盤翻多強補）。'
-    +'<br><span style="color:#7aa8d0">已掃描 '+st.scanned+' 檔（合格流動性 '+st.liquid+' 檔｜多頭突破 '+st.long_breakout_count+' 檔｜空頭爆量破底 '+st.short_breakdown_count+' 檔；快取 '+(st.cached?'命中':'即時')+'，已 '+Math.round((st.age_sec||0)/60)+' 分鐘）</span></div>';
+    +'<br><span style="color:#7aa8d0">已掃描 '+st.scanned+' 檔（合格流動性 '+st.liquid+' 檔｜多頭突破 '+st.long_breakout_count+' 檔｜空頭爆量破底 '+st.short_breakdown_count+' 檔｜耗時 '+(st.elapsed_sec||0)+' 秒；快取 '+(st.cached?'命中':'即時')+'，已 '+Math.round((st.age_sec||0)/60)+' 分鐘）</span></div>';
+
+  h+='<div class="rs-heat-box">'
+    +'<div class="rs-heat-title">🔥 今日創 20 日新高熱門族群（共 '+(st.long_breakout_count||0)+' 檔）</div>'
+    +'<div class="rs-heat-pills">'+renderRsHeatPills(D.breakout_sectors,'long')+'</div>'
+    +'<div class="rs-heat-title" style="margin-top:9px">🧊 今日爆量破 20 日低弱勢族群（共 '+(st.short_breakdown_count||0)+' 檔）</div>'
+    +'<div class="rs-heat-pills">'+renderRsHeatPills(D.breakdown_sectors,'short')+'</div>'
+    +'</div>';
 
   h+='<div class="rs-sec-h long"><span>🔥 多頭主流前 5 強（創 20 日新高）</span><span class="rs-badge">'+(reg==='bull'?'✅ 大盤開關允許做多':'⏸ 大盤非多頭・僅列觀察')+'</span></div>';
   h+=renderRsTable(D.long_top5, 'long');
@@ -6354,7 +6385,7 @@ function renderRsRadar(){
   h+='<div class="rs-sec-h watch"><span>⚠️ 接近破底弱勢觀察前 5 弱（已破低量不足 或 距低 ≤ 3%）</span><span class="rs-badge">明日破底警戒</span></div>';
   h+=renderRsTable(D.short_watch5, 'short_watch');
 
-  h+='<div class="x-note">所有分數與進出場價位均為系統依收盤資料自動計算，僅供紀律執行參考，並非投資保證。</div>';
+  h+='<div class="x-note">所有分數與進出場價位均為系統依全市場收盤資料自動計算，僅供紀律執行參考，並非投資保證。</div>';
   m.innerHTML=h;
 }
 
@@ -8218,8 +8249,8 @@ _TWSE_IND_NAME = {'01': '水泥工業', '02': '食品工業', '03': '塑膠工�
     '08': '玻璃陶瓷', '09': '造紙工業', '10': '鋼鐵工業', '11': '橡膠工業', '12': '汽車工業', '14': '建材營造業', '15': '航運業',
     '16': '觀光餐旅', '17': '金融保險業', '18': '貿易百貨業', '19': '綜合', '20': '其他業', '21': '化學工業', '22': '生技醫療業',
     '23': '油電燃氣業', '24': '半導體業', '25': '電腦及週邊設備業', '26': '光電業', '27': '通信網路業', '28': '電子零組件業',
-    '29': '電子通路業', '30': '資訊服務業', '31': '其他電子業', '32': '文化創意業', '33': '農業科技業', '35': '綠能環保',
-    '36': '數位雲端', '37': '運動休閒', '38': '居家生活'}
+    '29': '電子通路業', '30': '資訊服務業', '31': '其他電子業', '32': '文化創意業', '33': '農業科技業', '34': '電子商務',
+    '35': '綠能環保', '36': '數位雲端', '37': '運動休閒', '38': '居家生活', '91': '存託憑證'}
 
 
 def _ind_twse():
@@ -8245,13 +8276,31 @@ def _ind_isin(mode):
         return {}
 
 
+def _ind_tpex():
+    # v7.16 上櫃：優先用櫃買中心 OpenAPI 公司基本資料（快速結構化 JSON），失敗才退回 ISIN HTML
+    try:
+        r = http_requests.get('https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O', headers=_MV_UA, timeout=15)
+        out = {}
+        for c in r.json():
+            code = str(c.get('SecuritiesCompanyCode', '')).strip()
+            if not _mv_common(code):
+                continue
+            ind = str(c.get('SecuritiesIndustryCode', '')).strip().zfill(2)
+            out[code] = _TWSE_IND_NAME.get(ind, '其他')
+        if out:
+            return out
+    except Exception:
+        pass
+    return _ind_isin(4)
+
+
 def _ind_load():
     try:
         with _MvTPE(max_workers=2) as ex:
-            a, b = ex.submit(_ind_twse), ex.submit(_ind_isin, 4)
+            a, b = ex.submit(_ind_twse), ex.submit(_ind_tpex)
             tw, otc = a.result(), b.result()
-        if not otc:                      # ISIN 偶爾擋頻繁存取 → 等 3 秒再試一次
-            time.sleep(3)
+        if not otc:                      # 備援重試 ISIN
+            time.sleep(2)
             otc = _ind_isin(4)
         m = dict(tw); m.update(otc)
         if m:
@@ -8761,6 +8810,96 @@ _RS_LOCK = _threading.Lock()
 _RS_CACHE = {'t': 0.0, 'data': None, 'extra_key': ''}
 
 
+def _discover_dynamic_rs_universe(force=False):
+    """v7.16 全市場動態發現（上市＋上櫃普通股 ~1,992 檔、35 個官方產業，零產業偏誤）：
+    - 成交值前 250 名（涵蓋全市場日成交 ≥ 1 億主流活躍股）
+    - PLUS 當日漲幅前 50 名 & 跌幅前 50 名（今日成交值 ≥ 5,000 萬，確保新爆發族群如資訊服務業第一天就入池）
+    - 官方行情抓取失敗時，優雅降級為內建 108 檔 RS_UNIVERSE（scan_mode='fallback_108'）"""
+    def _safe_mv():
+        try:
+            return _mv_universe(force=force)
+        except Exception:
+            return {}
+
+    def _safe_ind():
+        try:
+            m, _ = _ind_map(wait=12)
+            return m or {}
+        except Exception:
+            return _IND.get('data') or {}
+
+    with _MvTPE(max_workers=2) as ex:
+        f_mv = ex.submit(_safe_mv)
+        f_ind = ex.submit(_safe_ind)
+        u = f_mv.result() or {}
+        ind_map = f_ind.result() or {}
+
+    rows = u.get('rows') or []
+    if not rows:
+        meta_map = {c: (nm, sec) for c, nm, sec, _ in RS_UNIVERSE}
+        code_to_yf = {c: yf_t for c, _, _, yf_t in RS_UNIVERSE}
+        return code_to_yf, meta_map, {
+            'scan_mode': 'fallback_108',
+            'full_market_count': len(RS_UNIVERSE),
+            'active_pool_count': len(RS_UNIVERSE),
+            'twse_date': '',
+            'tpex_date': '',
+        }
+
+    enriched = []
+    for r in rows:
+        code = str(r.get('id') or '').strip()
+        if not _mv_common(code):
+            continue
+        close = float(r.get('close') or 0)
+        shares = float(r.get('shares') or 0)
+        if close <= 0 or shares <= 0:
+            continue
+        turnover = close * shares
+        enriched.append({
+            'id': code,
+            'name': str(r.get('name') or code).strip(),
+            'market': str(r.get('market') or '上市').strip(),
+            'pct': float(r.get('pct') or 0.0),
+            'turnover': turnover,
+        })
+
+    if not enriched:
+        meta_map = {c: (nm, sec) for c, nm, sec, _ in RS_UNIVERSE}
+        code_to_yf = {c: yf_t for c, _, _, yf_t in RS_UNIVERSE}
+        return code_to_yf, meta_map, {
+            'scan_mode': 'fallback_108',
+            'full_market_count': len(RS_UNIVERSE),
+            'active_pool_count': len(RS_UNIVERSE),
+            'twse_date': u.get('date_twse', ''),
+            'tpex_date': u.get('date_tpex', ''),
+        }
+
+    by_turn = sorted(enriched, key=lambda x: x['turnover'], reverse=True)[:250]
+    liq50m = [x for x in enriched if x['turnover'] >= 5e7]
+    top_gain = sorted(liq50m, key=lambda x: (x['pct'], x['turnover']), reverse=True)[:50]
+    top_lose = sorted(liq50m, key=lambda x: (x['pct'], -x['turnover']))[:50]
+
+    code_to_yf = {}
+    meta_map = {}
+    for x in by_turn + top_gain + top_lose:
+        c = x['id']
+        if c in code_to_yf:
+            continue
+        suffix = '.TW' if x['market'] == '上市' else '.TWO'
+        code_to_yf[c] = f'{c}{suffix}'
+        sec = (ind_map.get(c) or '').strip() or '其他'
+        meta_map[c] = (x['name'], sec)
+
+    return code_to_yf, meta_map, {
+        'scan_mode': 'full_market_dynamic',
+        'full_market_count': len(enriched),
+        'active_pool_count': len(code_to_yf),
+        'twse_date': u.get('date_twse', ''),
+        'tpex_date': u.get('date_tpex', ''),
+    }
+
+
 def _rs_clean_df(df):
     if df is None or len(df) == 0:
         return None
@@ -8812,9 +8951,35 @@ def _rs_calc_dc_state(close_1d, n_up=20, n_dn=20):
     return st
 
 
-def _rs_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=0.0):
+def _rs_summarize_sectors(rows, reverse_rs=True, limit=8):
+    buckets = {}
+    for r in rows:
+        sec = r.get('sector') or '其他'
+        buckets.setdefault(sec, []).append(r)
+    out = []
+    for sec, items in buckets.items():
+        items_sorted = sorted(items, key=lambda x: x['rs'], reverse=reverse_rs)
+        avg_rs = sum(x['rs'] for x in items_sorted) / len(items_sorted)
+        out.append({
+            'sector': sec,
+            'count': len(items_sorted),
+            'avg_rs': round(avg_rs, 2),
+            'top_stocks': [f"{x['id']} {x['name']}" for x in items_sorted[:3]],
+        })
+    out.sort(key=lambda x: (x['count'], x['avg_rs'] if reverse_rs else -x['avg_rs']), reverse=True)
+    return out[:limit]
+
+
+def _rs_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=0.0, disc_info=None):
     if twii_df is None or len(twii_df) < 65:
         return {'ok': False, 'error': '無法取得足夠的加權指數 (^TWII) 歷史資料'}
+    disc = disc_info or {
+        'scan_mode': 'full_market_dynamic',
+        'full_market_count': len(stock_frames),
+        'active_pool_count': len(stock_frames),
+        'twse_date': '',
+        'tpex_date': '',
+    }
     ix_c = twii_df['Close'].values.astype(float)
     data_date = twii_df.index[-1].strftime('%Y-%m-%d')
     ix_dc20 = _rs_calc_dc_state(ix_c, 20, 20)
@@ -8907,7 +9072,7 @@ def _rs_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=0.0):
         is_long_bo = bool(close > hi20)
         is_short_bd = bool((close < lo20) and (vol_ratio >= 1.5))
 
-        nm, sec = meta_map.get(code, (code, '自選加測'))
+        nm, sec = meta_map.get(code, (code, '其他'))
         row = {
             'id': code,
             'name': nm,
@@ -8946,15 +9111,26 @@ def _rs_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=0.0):
     short_breakdowns.sort(key=lambda x: x['rs'])
     short_watches.sort(key=lambda x: x['rs'])
 
+    breakout_sectors = _rs_summarize_sectors(long_breakouts, reverse_rs=True, limit=8)
+    breakdown_sectors = _rs_summarize_sectors(short_breakdowns, reverse_rs=False, limit=8)
+
     return {
         'ok': True,
+        'scan_mode': disc['scan_mode'],
         'data_date': data_date,
         'market': market,
+        'breakout_sectors': breakout_sectors,
+        'breakdown_sectors': breakdown_sectors,
         'long_top5': long_breakouts[:5],
         'long_watch5': long_watches[:5],
         'short_top5': short_breakdowns[:5],
         'short_watch5': short_watches[:5],
         'stats': {
+            'scan_mode': disc['scan_mode'],
+            'full_market_count': disc['full_market_count'],
+            'active_pool_count': disc['active_pool_count'],
+            'twse_date': disc.get('twse_date', ''),
+            'tpex_date': disc.get('tpex_date', ''),
             'scanned': scanned,
             'liquid': liquid_cnt,
             'long_breakout_count': len(long_breakouts),
@@ -8991,25 +9167,11 @@ def api_rs_radar():
             return jsonify(_clean(out))
 
     t0 = time.time()
-    meta_map = {c: (nm, sec) for c, nm, sec, _ in RS_UNIVERSE}
-    code_to_yf = {c: yf_t for c, _, _, yf_t in RS_UNIVERSE}
+    code_to_yf, meta_map, disc_info = _discover_dynamic_rs_universe(force=refresh)
     for c in extra_codes:
         if c not in code_to_yf:
             code_to_yf[c] = f'{c}.TW'
-            meta_map[c] = (c, '自選加測')
-
-    tickers = ['^TWII'] + list(code_to_yf.values())
-    try:
-        raw = yf.download(
-            tickers,
-            period='6mo',
-            auto_adjust=True,
-            group_by='ticker',
-            progress=False,
-            threads=True,
-        )
-    except Exception as e:
-        return jsonify({'ok': False, 'error': f'Yahoo Finance 抓價失敗：{e}'}), 502
+            meta_map[c] = (c, (_IND.get('data') or {}).get(c, '自選加測'))
 
     def _extract(raw_df, sym):
         try:
@@ -9023,18 +9185,39 @@ def api_rs_radar():
         except Exception:
             return None
 
-    twii_df = _extract(raw, '^TWII')
+    all_tickers = ['^TWII'] + list(code_to_yf.values())
+    chunk_size = 160
+    twii_df = None
     stock_frames = {}
-    missing_extra = []
-    for c, yf_t in code_to_yf.items():
-        sub = _extract(raw, yf_t)
-        if sub is None or len(sub) < 61:
-            if c in extra_codes and yf_t.endswith('.TW'):
-                missing_extra.append(c)
-        else:
-            stock_frames[c] = sub
+    yf_to_code = {yf_t: c for c, yf_t in code_to_yf.items()}
+
+    try:
+        for i in range(0, len(all_tickers), chunk_size):
+            chunk = all_tickers[i:i + chunk_size]
+            raw = yf.download(
+                chunk,
+                period='6mo',
+                auto_adjust=True,
+                group_by='ticker',
+                progress=False,
+                threads=True,
+            )
+            if '^TWII' in chunk and twii_df is None:
+                twii_df = _extract(raw, '^TWII')
+            for sym in chunk:
+                if sym == '^TWII':
+                    continue
+                c = yf_to_code.get(sym)
+                if not c:
+                    continue
+                sub = _extract(raw, sym) if len(chunk) > 1 else _rs_clean_df(raw)
+                if sub is not None and len(sub) >= 61:
+                    stock_frames[c] = sub
+    except Exception as e:
+        return jsonify({'ok': False, 'error': f'Yahoo Finance 抓價失敗：{e}'}), 502
 
     # Extra watchlist stocks that might be OTC (.TWO)
+    missing_extra = [c for c in extra_codes if c not in stock_frames and code_to_yf.get(c, '').endswith('.TW')]
     if missing_extra:
         two_syms = [f'{c}.TWO' for c in missing_extra]
         try:
@@ -9046,7 +9229,11 @@ def api_rs_radar():
         except Exception:
             pass
 
-    res = _rs_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=time.time() - t0)
+    res = _rs_compute_from_frames(
+        twii_df, stock_frames, meta_map,
+        elapsed_sec=time.time() - t0,
+        disc_info=disc_info,
+    )
     if res.get('ok'):
         with _RS_LOCK:
             _RS_CACHE['t'] = time.time()

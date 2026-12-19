@@ -1,4 +1,6 @@
 # 東東.STOCK - 即時追蹤 + 每日戰報整合版（後端與原 GA Stock v8 相同）
+# v7.14：「今日決策」第 1 關改直接依大盤日線寶塔／收盤價訊號（買進・持有＝綠燈可做多；賣出・空手＝紅燈），
+#        不再因波段方向偏空把寶塔買進／持有蓋成「觀望」；今日決策頁不再顯示「觀望」
 # v7.13：新增「📐 姍氏布林」分頁（22T 布林可量化決策流程：中軌順勢多／下軌天地單候選／綜合評分0–100；防守均線、距下軌、5日量能、評分門檻可即時切換）；
 #        /api/batch 只新增欄位 bb22_mid/up/lo、bb22_mid_dir、above_bb22_mid、dist_bb22_lo_pct、bb22_pct、ma5d/ma10d(+_dir)、open_price、chg_pct、vol_ratio_5d、shan_*；原有欄位與訊號完全不變
 # v7.12：修正「今日漲幅前50／跌幅前50」上市資料停在前一天——上市改以證交所 MI_INDEX 為主要來源（備援 STOCK_DAY_ALL 開放資料，最後才用 OpenAPI STOCK_DAY_ALL）；
@@ -2095,7 +2097,7 @@ details.dec-fold > summary + * { margin-top: 10px; }
 
 <div class="hdr">
   <div class="hdr-top">
-    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.13</span></div>
+    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.14</span></div>
     <div class="hdr-btns" id="trackBtns">
       <button class="hbtn" onclick="toggleSigHelp()">❔ 說明</button>
       <button class="hbtn" id="btnLoad" onclick="loadCloud()">⬇ 載雲端</button>
@@ -6459,9 +6461,12 @@ async function decLoad(force){
 function decLight(){
   const M=MKT||{}, sig=M['收盤價訊號']||{};
   const dA=sig['日線']||'', wd=M['波段方向']||'';
-  if((dA==='買進'||dA==='持有') && wd==='偏多') return {k:'g',dot:'🟢',t:'可做多'};
-  if(wd==='偏空' && (dA==='空手'||dA==='賣出')) return {k:'r',dot:'🔴',t:'不做多'};
-  return {k:'y',dot:'🟡',t:'觀望'};
+  // v7.14：直接跟日線寶塔／收盤價訊號，不再用波段方向蓋掉寶塔的買進／持有
+  if(dA==='買進') return {k:'g',dot:'🟢',t:'寶塔買進・可做多'};
+  if(dA==='持有') return {k:'g',dot:'🟢',t:'寶塔持有・可做多'};
+  if(dA==='賣出') return {k:'r',dot:'🔴',t:'寶塔賣出・不做多'};
+  if(dA==='空手') return {k:'r',dot:'⬜',t:'寶塔空手・不做多'};
+  return {k:'r',dot:'⬜',t:'無寶塔訊號資料'};
 }
 function decStockDate(){
   let T='';
@@ -6548,7 +6553,7 @@ function renderDecide(){
   // ── 第 1 關 ──
   h+='<div class="dec-gate"><div class="dec-q">第 1 關：大盤能不能做多？</div>';
   if(!MKT || M.__src==='preview'){
-    h+='<div class="dec-light y"><span class="dot">🟡</span><span>觀望<small>讀不到大盤資料，保守看待</small></span></div>';
+    h+='<div class="dec-light y"><span class="dot">🟡</span><span>無大盤資料<small>讀不到大盤資料，請按「↻ 重新整理」再試</small></span></div>';
   } else {
     h+='<div class="dec-light '+L.k+'"><span class="dot">'+L.dot+'</span><span>'+L.t+'<small>日線收盤價訊號：'+decEsc(sig['日線']||'—')+(sig['日線天數']?'（第 '+sig['日線天數']+' 天）':'')+'　波段方向：'+decEsc(M['波段方向']||'—')+'</small></span></div>';
     const inm=(sig['日線']==='買進'||sig['日線']==='持有');

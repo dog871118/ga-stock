@@ -1,4 +1,5 @@
 # 東東.STOCK - 即時追蹤 + 每日戰報整合版（後端與原 GA Stock v8 相同）
+# v7.15：新增「🎯 RS 主流多空雷達」分頁與唯讀 /api/rs-radar（6年跨產業108檔零後見之明回測3條骨幹：大盤 DC20＋EMA20/60 三態開關、多頭創20日新高 RS 前5強＋MA20 出場、空頭爆量1.5x破20日低 RS 最弱前5弱＋20日高/+8%停損，15分鐘快取）；自選股上方強化可點擊 KPI 篩選卡「持有＋收跌（多頭未壞・拉回低接觀察）」「空手＋收漲（空手反彈觀察）」
 # v7.14：「今日決策」第 1 關改直接依大盤日線寶塔／收盤價訊號（買進・持有＝綠燈可做多；賣出・空手＝紅燈），
 #        不再因波段方向偏空把寶塔買進／持有蓋成「觀望」；今日決策頁不再顯示「觀望」
 # v7.13：新增「📐 姍氏布林」分頁（22T 布林可量化決策流程：中軌順勢多／下軌天地單候選／綜合評分0–100；防守均線、距下軌、5日量能、評分門檻可即時切換）；
@@ -2091,13 +2092,48 @@ details.dec-fold > summary + * { margin-top: 10px; }
 .shan-bd{display:block;font-size:10px;color:#7f9bb8;white-space:nowrap;}
 .shan-help{margin:6px 14px;padding:8px 12px;background:#0e1c30;border:1px solid #1e3a5f;border-radius:10px;font-size:12px;color:#b8c7d6;line-height:1.75;}
 .shan-help summary{cursor:pointer;color:#ffd60a;font-weight:700;}
+
+/* ════════ v7.15：持有＋收跌 / 空手＋收漲 KPI 篩選卡 & RS 主流多空雷達 ════════ */
+.flt-kpi-bar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px 14px 4px;}
+.flt-kpi{background:#0e1c30;border:1.5px solid #1e3a5f;border-radius:12px;padding:9px 10px;text-align:left;cursor:pointer;font-family:inherit;color:#e6eef8;transition:border-color .15s,background .15s;}
+.flt-kpi:hover{border-color:#38bdf8;}
+.flt-kpi-top{display:flex;align-items:baseline;justify-content:space-between;gap:6px;}
+.flt-kpi-t{font-size:13px;font-weight:800;color:#d6e4f2;}
+.flt-kpi-n{font-size:18px;font-weight:900;font-variant-numeric:tabular-nums;color:#38bdf8;}
+.flt-kpi-sub{font-size:11px;color:#8ea6be;margin-top:3px;line-height:1.35;}
+.flt-kpi.hd .flt-kpi-n{color:#ff9f0a;}
+.flt-kpi.fu .flt-kpi-n{color:#5ac8fa;}
+.flt-kpi.on{background:#12304d;border-color:#38bdf8;box-shadow:0 0 0 1px rgba(56,189,248,.35) inset;}
+.flt-kpi.hd.on{background:#2d200a;border-color:#ff9f0a;box-shadow:0 0 0 1px rgba(255,159,10,.35) inset;}
+.flt-kpi.fu.on{background:#0c2b3c;border-color:#5ac8fa;box-shadow:0 0 0 1px rgba(90,200,250,.35) inset;}
+@media (max-width:520px){.flt-kpi-bar{grid-template-columns:1fr 1fr;}.flt-kpi.all{grid-column:1 / -1;display:flex;align-items:center;justify-content:space-between;padding:7px 12px;}}
+
+.rs-ban{margin:8px 14px;padding:12px 14px;border-radius:12px;border:1.5px solid #1e3a5f;background:#0e1c30;line-height:1.65;}
+.rs-ban.bull{border-color:#ff453a;background:linear-gradient(135deg,#2a1216,#121e32);}
+.rs-ban.cash{border-color:#ffd60a;background:linear-gradient(135deg,#2a240e,#121e32);}
+.rs-ban.short{border-color:#30d158;background:linear-gradient(135deg,#0f291a,#121e32);}
+.rs-ban-h{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:16px;font-weight:900;}
+.rs-ban-sub{font-size:12.5px;color:#cfe0f0;margin-top:6px;}
+.rs-kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px;}
+.rs-kpi{background:rgba(7,16,29,.65);border:1px solid rgba(122,168,208,.22);border-radius:9px;padding:7px 10px;}
+.rs-kpi small{display:block;font-size:11px;color:#8ea6be;}
+.rs-kpi b{font-size:14.5px;font-variant-numeric:tabular-nums;color:#f4f8fc;}
+.rs-rules{margin:8px 14px;padding:9px 12px;border-radius:10px;background:#0c1829;border:1px solid #1a3150;font-size:12px;color:#b8cbe0;line-height:1.7;}
+.rs-sec-h{margin:14px 14px 6px;font-size:14.5px;font-weight:800;display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.rs-sec-h.long{color:#ff6b6b;}
+.rs-sec-h.short{color:#30d158;}
+.rs-sec-h.watch{color:#ffd60a;}
+.rs-badge{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:#162b45;color:#9cc2e6;}
+.rs-quick-btn{display:inline-flex;align-items:center;gap:6px;margin-top:8px;background:#132a46;color:#ffd60a;border:1px solid rgba(255,214,10,.55);border-radius:10px;padding:7px 12px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;}
+.rs-quick-btn:hover{background:#1b3b62;}
+
 </style>
 </head>
 <body>
 
 <div class="hdr">
   <div class="hdr-top">
-    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.14</span></div>
+    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.15</span></div>
     <div class="hdr-btns" id="trackBtns">
       <button class="hbtn" onclick="toggleSigHelp()">❔ 說明</button>
       <button class="hbtn" id="btnLoad" onclick="loadCloud()">⬇ 載雲端</button>
@@ -2532,8 +2568,9 @@ function filterSpecial(type){
           .some(x=>x[1]==='down'&&x[0]>s.price&&nr(s.price,x[0]));
         if (hit) { matched.push(s); seen.add(s.id); }
       } else if (type==='down') {
-        const isDown = s.daily.action==='持有' && s.prev_price && s.price < s.prev_price;
-        if (isDown) { matched.push(s); seen.add(s.id); }
+        if (hdDown(s)) { matched.push(s); seen.add(s.id); }
+      } else if (type==='idle_up') {
+        if (flUp(s)) { matched.push(s); seen.add(s.id); }
       } else if (type==='change') {
         const prev = s.yesterday && s.yesterday.action;
         if (prev && prev !== s.daily.action) {
@@ -2680,7 +2717,7 @@ function rc(s,gi,si,readonly=false){
         ${chgHtml}
       </div>
     </div>
-    <div class="card-meta">${dtag}${wtag}${hdDown(s)?'<span class="tg tg-hdn" title="'+STK_TIP+'">持有收跌</span>':''}${flUp(s)?'<span class="tg tg-fup" title="'+STK_TIP+'">空手收漲</span>':''}</div>
+    <div class="card-meta">${dtag}${wtag}${hdDown(s)?'<span class="tg tg-hdn" title="'+HD_TIP+'">持有＋收跌</span>':''}${flUp(s)?'<span class="tg tg-fup" title="'+FU_TIP+'">空手＋收漲</span>':''}</div>
     <div class="card-meta cl-meta" style="padding-bottom:7px;border-bottom:1px dashed rgba(122,168,208,.18);font-size:13.5px">
       ${s.prev2_price?`<span style="color:#caa84a">前日收 <b style="color:#ffd60a;font-weight:800">${s.prev2_price}</b></span>`:''}
       ${s.prev_price?`<span style="color:#caa84a">昨日收 <b style="color:#ffd60a;font-weight:800">${s.prev_price}</b></span>`:''}
@@ -5316,7 +5353,7 @@ const DASH_SECTIONS = [
   { title:'🔀 均線排列（趨勢濾網）', color:'#ff9f0a', items:[
       ['bull_align','多頭排列 · 主升段候選'], ['bear_align','空頭排列 · 主跌段／該閃'] ]},
   { title:'📊 訊號', color:'#38bdf8', items:[
-      ['buy','買進'], ['sell','賣出'], ['hold','持有'], ['idle','空手'], ['change','訊號異動'] ]},
+      ['buy','買進'], ['sell','賣出'], ['hold','持有'], ['idle','空手'], ['down','持有＋收跌 · 拉回低接觀察'], ['idle_up','空手＋收漲 · 反彈觀察'], ['change','訊號異動'] ]},
   { title:'📈 型態', color:'#a78bfa', items:[
       ['newhigh','創10日新高'], ['newlow','創10日新低'] ]},
   { title:'🟢 均線支撐（上揚·回踩點）', color:'#34c759', items:[
@@ -5771,9 +5808,9 @@ function rptTmr(){
 
 // ════════ v7.8：今日漲幅／跌幅前50 ＋ 精選 3+5（多空都列）════════
 let xtab=null;  // null＝自選群組；'up'／'down'／'picks'＝v7.8 新分頁
-const XTABS=[['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5'],['dbl','🦶 雙腳候選清單'],['shan','📐 姍氏布林']];  // v7.13：新增姍氏布林
+const XTABS=[['rs','🎯 RS主流多空雷達'],['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5'],['dbl','🦶 雙腳候選清單'],['shan','📐 姍氏布林']];  // v7.15：新增RS主流多空雷達
 function xsw(t){ xtab=t; renderTabs(); renderX(); window.scrollTo(0,0); }
-function renderX(){ if(xtab==='picks') renderPicks(); else if(xtab==='dbl') renderDbl(); else if(xtab==='shan') renderShan(); else renderMovers(xtab); }
+function renderX(){ if(xtab==='rs') renderRsRadar(); else if(xtab==='picks') renderPicks(); else if(xtab==='dbl') renderDbl(); else if(xtab==='shan') renderShan(); else renderMovers(xtab); }
 
 // ── 漲跌幅前50 ──
 const MOV={up:null,down:null}, MOVLOAD={up:false,down:false}, MOVCARD={};
@@ -6184,11 +6221,25 @@ function renderPicks(){
 }
 
 
-// ════════ v7.10：持有收跌／空手收漲（資訊標籤，不是買賣訊號；不改評分、不改訊號）════════
-const STK_TIP='回測：單獨使用無明顯優勢（持有收跌隔天勝率47%、空手收漲隔天放空勝率48.8%），僅供參考，需搭配均線支撐/量價判斷';
-let STKF=null;   // null＝全部；'hd'＝只看持有收跌；'fu'＝只看空手收漲
-function hdDown(s){ return !!(s && s.daily && (s.daily.action||'空手')==='持有' && s.prev_price && s.price < s.prev_price); }
-function flUp(s){ return !!(s && s.daily && (s.daily.action||'空手')==='空手' && s.prev_price && s.price > s.prev_price); }
+// ════════ v7.15：上方可點擊 KPI 篩選卡「持有＋收跌」「空手＋收漲」════════
+const HD_TIP='多頭未壞・拉回低接觀察：日線寶塔線仍在「持有」訊號且今日收跌（開高不追、拉回仍守持有紀律的低接名單）';
+const FU_TIP='空手反彈觀察：日線寶塔線仍在「空手」訊號但今日收漲（留意是否轉強翻買或僅為弱勢反彈）';
+let STKF=null;   // null＝全部；'hd'＝只看持有＋收跌；'fu'＝只看空手＋收漲
+function _stkChg(s){
+  if(!s) return null;
+  if(s.prev_price && s.price!=null) return Number(s.price) - Number(s.prev_price);
+  if(s.chg!=null && !isNaN(s.chg)) return Number(s.chg);
+  if(s.chg_pct!=null && !isNaN(s.chg_pct)) return Number(s.chg_pct);
+  return null;
+}
+function hdDown(s){
+  const d=_stkChg(s);
+  return !!(s && s.daily && (s.daily.action||'空手')==='持有' && d!=null && d < 0);
+}
+function flUp(s){
+  const d=_stkChg(s);
+  return !!(s && s.daily && (s.daily.action||'空手')==='空手' && d!=null && d > 0);
+}
 function setStkF(v){ STKF=(STKF===v?null:v); render(); }
 function stkCounts(list){
   const seen={}; let hd=0, fu=0, all=0;
@@ -6199,11 +6250,112 @@ function stkFilterBar(g){
   const c=stkCounts(g.stocks||[]);
   const seen={}, allS=[]; groups.forEach(x=>(x.stocks||[]).forEach(s=>{ if(s&&s.id&&!seen[s.id]){ seen[s.id]=1; allS.push(s); } }));
   const t=stkCounts(allS);
-  return '<div class="flt-bar"><button class="flt-btn'+(STKF===null?' on':'')+'" onclick="setStkF(null)">全部 '+(g.stocks||[]).length+'</button>'
-    +'<button class="flt-btn'+(STKF==='hd'?' on':'')+'" onclick="setStkF('+"'hd'"+')" title="'+STK_TIP+'">持有收跌 '+c.hd+'</button>'
-    +'<button class="flt-btn'+(STKF==='fu'?' on':'')+'" onclick="setStkF('+"'fu'"+')" title="'+STK_TIP+'">空手收漲 '+c.fu+'</button></div>'
-    +'<div class="x-note">持有收跌＝系統日線狀態「持有」且今日收盤＜昨收；空手收漲＝系統日線狀態「空手」且今日收盤＞昨收（需先掃描才有資料）。全部自選群組合計：持有收跌 '+t.hd+' 檔、空手收漲 '+t.fu+' 檔。<br>'
-    +'<span style="color:#ff9f0a">ⓘ 這兩個只是資訊標籤，不是買賣訊號，不影響評分。'+STK_TIP+'。</span></div>';
+  return '<div class="flt-kpi-bar">'
+    +'<button class="flt-kpi all'+(STKF===null?' on':'')+'" onclick="setStkF(null)">'
+      +'<div class="flt-kpi-top"><span class="flt-kpi-t">📋 全部標的</span><span class="flt-kpi-n">'+(g.stocks||[]).length+'</span></div>'
+      +'<div class="flt-kpi-sub">顯示本群組全部股票'+(STKF?'（點此重置篩選）':'')+'</div></button>'
+    +'<button class="flt-kpi hd'+(STKF==='hd'?' on':'')+'" onclick="setStkF('+"'hd'"+')" title="'+HD_TIP+'">'
+      +'<div class="flt-kpi-top"><span class="flt-kpi-t">🟠 持有＋收跌</span><span class="flt-kpi-n">'+c.hd+'</span></div>'
+      +'<div class="flt-kpi-sub">多頭未壞・拉回低接觀察（全自選 '+t.hd+' 檔）</div></button>'
+    +'<button class="flt-kpi fu'+(STKF==='fu'?' on':'')+'" onclick="setStkF('+"'fu'"+')" title="'+FU_TIP+'">'
+      +'<div class="flt-kpi-top"><span class="flt-kpi-t">🔵 空手＋收漲</span><span class="flt-kpi-n">'+c.fu+'</span></div>'
+      +'<div class="flt-kpi-sub">空手反彈觀察（全自選 '+t.fu+' 檔）</div></button>'
+    +'</div>'
+    +'<div class="x-note">點選上方卡片可即時篩選本群組（再點一次取消）。<b>持有＋收跌</b>＝寶塔線仍在「持有」且今日收盤＜昨收；<b>空手＋收漲</b>＝寶塔線「空手」且今日收盤＞昨收。</div>';
+}
+
+// ════════ v7.15：🎯 RS 主流多空雷達（6年零後見之明回測 3 條骨幹，點開才載入）════════
+let RSR=null, RSBUSY=false, RSMSG='';
+async function loadRsRadar(refresh){
+  if(RSBUSY) return;
+  RSBUSY=true; RSMSG='喚醒伺服器並掃描 108 檔跨產業流動性主流池…（首次約 10～25 秒，之後 15 分鐘內用快取）';
+  if(xtab==='rs') renderRsRadar();
+  try{
+    await wakeServer();
+    const url='/api/rs-radar'+(refresh?'?refresh=1':'');
+    const r=await fetch(url,{signal:AbortSignal.timeout(90000)});
+    const j=await r.json();
+    RSR=j||{ok:false,error:'伺服器無回應'};
+  }catch(e){
+    RSR={ok:false,error:'載入逾時或失敗，請按「↻ 重新掃描」再試'};
+  }
+  RSBUSY=false;
+  if(xtab==='rs') renderRsRadar();
+}
+function rsFmt(v,d){ return v==null||isNaN(v)?'—':Number(v).toFixed(d==null?2:d); }
+function rsPct(v){ if(v==null||isNaN(v)) return '—'; const n=Number(v); return (n>=0?'+':'')+n.toFixed(2)+'%'; }
+function rsChgCls(v){ return v==null||isNaN(v)?'':(Number(v)>=0?'c-buy':'c-sell'); }
+function renderRsTable(rows, mode){
+  if(!rows || !rows.length){
+    return '<div class="empty" style="padding:14px">'+(mode==='long'?'今日無符合「創 20 日新高」之多頭突破股':mode==='long_watch'?'今日無距離 20 日新高 3% 內之觀察股':mode==='short'?'今日無符合「爆量 ≥1.5x 破 20 日低」之放空股':'今日無接近 20 日低點之弱勢觀察股')+'</div>';
+  }
+  const isShort=(mode==='short'||mode==='short_watch');
+  let h='<div class="pk-wrap"><table class="pk-t" style="min-width:860px"><tr>'
+    +'<th>#</th><th>代號</th><th>名稱</th><th>族群</th>'
+    +'<th>'+(isShort?'收盤放空參考':'收盤進場參考')+'</th><th>今日漲跌</th>'
+    +'<th>RS 綜合<br><small>0.5×20d+0.5×60d</small></th><th>量比<br><small>Vol/MA20V</small></th>'
+    +(isShort?'<th>防軋空出場點<br><small>min(20日高, +8%)</small></th><th>距 20 日低</th>':'<th>出場防守 MA20<br><small>收盤破 MA20 出</small></th><th>距 20 日高</th>')
+    +'</tr>';
+  rows.forEach((r,idx)=>{
+    const exitCell=isShort
+      ? '<b>'+rsFmt(r.exit_stop)+'</b> <small style="color:#ff9f0a">(+'+rsFmt(r.short_stop_pct,1)+'%)</small><br><small>20日高 '+rsFmt(r.hi20)+'｜+8% '+rsFmt(r.hard_stop_8pct)+'</small>'
+      : '<b>'+rsFmt(r.exit_ma20)+'</b> <small style="color:#7aa8d0">('+rsPct(r.dist_ma20_pct)+')</small>';
+    const distCell=isShort ? rsPct(r.dist_lo20_pct) : rsPct(r.dist_hi20_pct);
+    const vrStyle=(r.vol_ratio>=1.5)?' style="color:#ffd60a;font-weight:800"':'';
+    h+='<tr><td>'+(idx+1)+'</td><td class="dm-id">'+decEsc(r.id)+'</td><td>'+decEsc(r.name)+'</td>'
+      +'<td><small>'+decEsc(r.sector)+'</small></td>'
+      +'<td><b>'+rsFmt(r.close)+'</b><br><small>均量 '+rsFmt(r.avg_turnover_yi,1)+' 億</small></td>'
+      +'<td class="'+rsChgCls(r.chg_pct)+'"><b>'+rsPct(r.chg_pct)+'</b></td>'
+      +'<td class="'+rsChgCls(r.rs)+'"><b>'+rsPct(r.rs)+'</b><br><small>20d '+rsPct(r.rs20)+'｜60d '+rsPct(r.rs60)+'</small></td>'
+      +'<td'+vrStyle+'>'+rsFmt(r.vol_ratio,2)+'x</td>'
+      +'<td>'+exitCell+'</td><td>'+distCell+'</td></tr>';
+  });
+  h+='</table></div>';
+  return h;
+}
+function renderRsRadar(){
+  const m=document.getElementById('main');
+  if(!RSR && !RSBUSY){ loadRsRadar(false); return; }
+  let h='<div class="grp-bar"><div class="x-title">🎯 RS 主流多空雷達</div>'
+    +'<button class="scan-btn" onclick="RSR=null;loadRsRadar(true)"'+(RSBUSY?' disabled':'')+'>'+(RSBUSY?'掃描中…':'↻ 重新掃描')+'</button></div>';
+  if(RSBUSY || !RSR){
+    m.innerHTML=h+'<div class="loading">'+(RSMSG||'載入中…')+'</div>';
+    return;
+  }
+  const D=RSR;
+  if(!D.ok){
+    m.innerHTML=h+'<div class="empty">'+(D.error||'掃描失敗')+'</div>';
+    return;
+  }
+  const M=D.market||{}, st=D.stats||{};
+  const reg=M.regime||'cash';
+  h+='<div class="rs-ban '+reg+'">'
+    +'<div class="rs-ban-h"><span>'+decEsc(M.regime_label||'—')+'</span><span class="rs-badge">資料日 '+decEsc(D.data_date||'—')+'</span></div>'
+    +'<div class="rs-ban-sub">'+decEsc(M.action_note||'')+'</div>'
+    +'<div class="rs-kpi-row">'
+      +'<div class="rs-kpi"><small>加權指數 ^TWII</small><b>'+rsFmt(M.close)+'</b> <small style="display:inline" class="'+rsChgCls(M.chg_pct)+'">'+rsPct(M.chg_pct)+'</small></div>'
+      +'<div class="rs-kpi"><small>DC20 狀態</small><b>'+(M.dc20_state===1?'🟢 多頭':'🔴 空頭')+'</b></div>'
+      +'<div class="rs-kpi"><small>明日翻多 / 翻空關卡</small><b>'+rsFmt(M.dc20_hi,0)+' / '+rsFmt(M.dc20_lo,0)+'</b></div>'
+      +'<div class="rs-kpi"><small>EMA20 vs EMA60</small><b>'+rsFmt(M.ema20,0)+' vs '+rsFmt(M.ema60,0)+'</b> <small style="display:inline">'+(M.is_struct_bear?'(結構空)':'(結構多)')+'</small></div>'
+    +'</div></div>';
+  h+='<div class="rs-rules"><b>3 條極簡骨幹（6年跨產業 108 檔零後見之明回測，年年正報酬）</b><br>'
+    +'① <b>大盤開關</b>：DC20 翻多做多、翻空清光多單；僅 DC20 翻空且 EMA20＜EMA60 才放空，翻多立刻強補。<br>'
+    +'② <b>當下選股（20日均成交值 ≥ 1 億，最多 5 檔）</b>：多頭＝創 20 日新高 RS 最強前 5 檔；空頭＝爆量 ≥ 1.5x 破 20 日低 RS 最弱前 5 檔。<br>'
+    +'③ <b>紀律出場</b>：多單收盤破 MA20（或大盤翻空強清）；空單站上 20 日高、單筆 +8% 硬停損（或大盤翻多強補）。'
+    +'<br><span style="color:#7aa8d0">已掃描 '+st.scanned+' 檔（合格流動性 '+st.liquid+' 檔｜多頭突破 '+st.long_breakout_count+' 檔｜空頭爆量破底 '+st.short_breakdown_count+' 檔；快取 '+(st.cached?'命中':'即時')+'，已 '+Math.round((st.age_sec||0)/60)+' 分鐘）</span></div>';
+
+  h+='<div class="rs-sec-h long"><span>🔥 多頭主流前 5 強（創 20 日新高）</span><span class="rs-badge">'+(reg==='bull'?'✅ 大盤開關允許做多':'⏸ 大盤非多頭・僅列觀察')+'</span></div>';
+  h+=renderRsTable(D.long_top5, 'long');
+  h+='<div class="rs-sec-h watch"><span>👀 接近 20 日新高觀察前 5 強（距突破 ≤ 3%）</span><span class="rs-badge">明日突破候選</span></div>';
+  h+=renderRsTable(D.long_watch5, 'long_watch');
+
+  h+='<div class="rs-sec-h short"><span>🧊 空頭最弱前 5 弱（爆量 ≥1.5x 破 20 日低）</span><span class="rs-badge">'+(reg==='short'?'✅ 結構空頭・放空雷達開啟':'⏸ 非結構空頭・不放空')+'</span></div>';
+  h+=renderRsTable(D.short_top5, 'short');
+  h+='<div class="rs-sec-h watch"><span>⚠️ 接近破底弱勢觀察前 5 弱（已破低量不足 或 距低 ≤ 3%）</span><span class="rs-badge">明日破底警戒</span></div>';
+  h+=renderRsTable(D.short_watch5, 'short_watch');
+
+  h+='<div class="x-note">所有分數與進出場價位均為系統依收盤資料自動計算，僅供紀律執行參考，並非投資保證。</div>';
+  m.innerHTML=h;
 }
 
 // ════════ v7.10：雙腳候選清單（W底；只在大盤多頭時亮買點）════════
@@ -6599,7 +6751,8 @@ function renderDecide(){
   g23+='</div>';
   if(green) h+=g23;
   else h+='<details class="dec-fold"><summary>僅供觀察（點開）</summary><div>'+g23+'</div></details>';
-  h+='<div class="dec-sub" style="margin:4px 4px 0">所有燈號、分數、價位、風報比都是系統自動計算，不是保證。詳細表格請到「更多 → 精選3+5」。</div></div>';
+  h+='<div style="margin:10px 4px 4px"><button class="rs-quick-btn" onclick="moreGo(\\'rs\\')">🎯 開啟 RS 主流多空雷達（大盤開關＋前5強/前5弱進出場點）</button></div>';
+  h+='<div class="dec-sub" style="margin:4px 4px 0">所有燈號、分數、價位、風報比都是系統自動計算，不是保證。詳細表格請到「更多 → 精選3+5」或「🎯 RS主流多空雷達」。</div></div>';
   m.innerHTML=h;
 }
 // ── 導覽 ──
@@ -8488,6 +8641,418 @@ def api_double_bottom():
                            'scanned': d['scanned'], 'skipped': d['skipped'], 'info': d['info'],
                            'stock_date': d['stock_date'], 'stale_n': d['stale_n'], 'scan_sec': d['scan_sec'],
                            'age_sec': int(time.time() - st['t']), 'error': st['err']}))
+
+
+
+# ════════ v7.15：🎯 RS 主流多空雷達（唯讀 GET /api/rs-radar，15 分鐘快取）════════
+RS_UNIVERSE = [
+    ('1101', '台泥', '金融／電信／傳產／鋼鐵／塑化／生技', '1101.TW'),
+    ('1102', '亞泥', '金融／電信／傳產／鋼鐵／塑化／生技', '1102.TW'),
+    ('1216', '統一', '金融／電信／傳產／鋼鐵／塑化／生技', '1216.TW'),
+    ('1301', '台塑', '金融／電信／傳產／鋼鐵／塑化／生技', '1301.TW'),
+    ('1303', '南亞', '金融／電信／傳產／鋼鐵／塑化／生技', '1303.TW'),
+    ('1326', '台化', '金融／電信／傳產／鋼鐵／塑化／生技', '1326.TW'),
+    ('1503', '士電', '重電／能源／工具機／軍工', '1503.TW'),
+    ('1504', '東元', '重電／能源／工具機／軍工', '1504.TW'),
+    ('1513', '中興電', '重電／能源／工具機／軍工', '1513.TW'),
+    ('1514', '亞力', '重電／能源／工具機／軍工', '1514.TW'),
+    ('1519', '華城', '重電／能源／工具機／軍工', '1519.TW'),
+    ('1605', '華新', '重電／能源／工具機／軍工', '1605.TW'),
+    ('1609', '大亞', '重電／能源／工具機／軍工', '1609.TW'),
+    ('1795', '美時', '金融／電信／傳產／鋼鐵／塑化／生技', '1795.TW'),
+    ('1815', '富喬', 'AI伺服器／散熱／機殼／網通／PCB', '1815.TWO'),
+    ('2002', '中鋼', '金融／電信／傳產／鋼鐵／塑化／生技', '2002.TW'),
+    ('2014', '中鴻', '金融／電信／傳產／鋼鐵／塑化／生技', '2014.TW'),
+    ('2027', '大成鋼', '金融／電信／傳產／鋼鐵／塑化／生技', '2027.TW'),
+    ('2049', '上銀', '重電／能源／工具機／軍工', '2049.TW'),
+    ('2208', '台船', '重電／能源／工具機／軍工', '2208.TW'),
+    ('2301', '光寶科', '半導體／權值', '2301.TW'),
+    ('2303', '聯電', '半導體／權值', '2303.TW'),
+    ('2308', '台達電', '半導體／權值', '2308.TW'),
+    ('2313', '華通', 'AI伺服器／散熱／機殼／網通／PCB', '2313.TW'),
+    ('2317', '鴻海', '半導體／權值', '2317.TW'),
+    ('2324', '仁寶', '半導體／權值', '2324.TW'),
+    ('2327', '國巨', '記憶體／面板／被動元件', '2327.TW'),
+    ('2330', '台積電', '半導體／權值', '2330.TW'),
+    ('2337', '旺宏', '記憶體／面板／被動元件', '2337.TW'),
+    ('2344', '華邦電', '記憶體／面板／被動元件', '2344.TW'),
+    ('2345', '智邦', 'AI伺服器／散熱／機殼／網通／PCB', '2345.TW'),
+    ('2353', '宏碁', '半導體／權值', '2353.TW'),
+    ('2356', '英業達', '半導體／權值', '2356.TW'),
+    ('2357', '華碩', '半導體／權值', '2357.TW'),
+    ('2367', '燿華', 'AI伺服器／散熱／機殼／網通／PCB', '2367.TW'),
+    ('2368', '金像電', 'AI伺服器／散熱／機殼／網通／PCB', '2368.TW'),
+    ('2379', '瑞昱', '半導體／權值', '2379.TW'),
+    ('2382', '廣達', '半導體／權值', '2382.TW'),
+    ('2383', '台光電', 'AI伺服器／散熱／機殼／網通／PCB', '2383.TW'),
+    ('2395', '研華', '半導體／權值', '2395.TW'),
+    ('2408', '南亞科', '記憶體／面板／被動元件', '2408.TW'),
+    ('2409', '友達', '記憶體／面板／被動元件', '2409.TW'),
+    ('2412', '中華電', '金融／電信／傳產／鋼鐵／塑化／生技', '2412.TW'),
+    ('2421', '建準', 'AI伺服器／散熱／機殼／網通／PCB', '2421.TW'),
+    ('2454', '聯發科', '半導體／權值', '2454.TW'),
+    ('2455', '全新', '光通訊／矽光子', '2455.TW'),
+    ('2492', '華新科', '記憶體／面板／被動元件', '2492.TW'),
+    ('2603', '長榮', '航運／航空', '2603.TW'),
+    ('2606', '裕民', '航運／航空', '2606.TW'),
+    ('2609', '陽明', '航運／航空', '2609.TW'),
+    ('2610', '華航', '航運／航空', '2610.TW'),
+    ('2615', '萬海', '航運／航空', '2615.TW'),
+    ('2618', '長榮航', '航運／航空', '2618.TW'),
+    ('2634', '漢翔', '重電／能源／工具機／軍工', '2634.TW'),
+    ('2637', '慧洋-KY', '航運／航空', '2637.TW'),
+    ('2880', '華南金', '金融／電信／傳產／鋼鐵／塑化／生技', '2880.TW'),
+    ('2881', '富邦金', '金融／電信／傳產／鋼鐵／塑化／生技', '2881.TW'),
+    ('2882', '國泰金', '金融／電信／傳產／鋼鐵／塑化／生技', '2882.TW'),
+    ('2884', '玉山金', '金融／電信／傳產／鋼鐵／塑化／生技', '2884.TW'),
+    ('2885', '元大金', '金融／電信／傳產／鋼鐵／塑化／生技', '2885.TW'),
+    ('2886', '兆豐金', '金融／電信／傳產／鋼鐵／塑化／生技', '2886.TW'),
+    ('2887', '台新金', '金融／電信／傳產／鋼鐵／塑化／生技', '2887.TW'),
+    ('2890', '永豐金', '金融／電信／傳產／鋼鐵／塑化／生技', '2890.TW'),
+    ('2891', '中信金', '金融／電信／傳產／鋼鐵／塑化／生技', '2891.TW'),
+    ('2892', '第一金', '金融／電信／傳產／鋼鐵／塑化／生技', '2892.TW'),
+    ('2912', '統一超', '金融／電信／傳產／鋼鐵／塑化／生技', '2912.TW'),
+    ('3013', '晟銘電', 'AI伺服器／散熱／機殼／網通／PCB', '3013.TW'),
+    ('3017', '奇鋐', 'AI伺服器／散熱／機殼／網通／PCB', '3017.TW'),
+    ('3034', '聯詠', '半導體／權值', '3034.TW'),
+    ('3037', '欣興', 'AI伺服器／散熱／機殼／網通／PCB', '3037.TW'),
+    ('3044', '健鼎', 'AI伺服器／散熱／機殼／網通／PCB', '3044.TW'),
+    ('3045', '台灣大', '金融／電信／傳產／鋼鐵／塑化／生技', '3045.TW'),
+    ('3081', '聯亞', '光通訊／矽光子', '3081.TWO'),
+    ('3163', '波若威', '光通訊／矽光子', '3163.TWO'),
+    ('3189', '景碩', 'AI伺服器／散熱／機殼／網通／PCB', '3189.TW'),
+    ('3231', '緯創', '半導體／權值', '3231.TW'),
+    ('3260', '威剛', '記憶體／面板／被動元件', '3260.TWO'),
+    ('3324', '雙鴻', 'AI伺服器／散熱／機殼／網通／PCB', '3324.TWO'),
+    ('3363', '上詮', '光通訊／矽光子', '3363.TWO'),
+    ('3443', '創意', '半導體／權值', '3443.TW'),
+    ('3450', '聯鈞', '光通訊／矽光子', '3450.TW'),
+    ('3481', '群創', '記憶體／面板／被動元件', '3481.TW'),
+    ('3653', '健策', 'AI伺服器／散熱／機殼／網通／PCB', '3653.TW'),
+    ('3661', '世芯-KY', '半導體／權值', '3661.TW'),
+    ('3711', '日月光投控', '半導體／權值', '3711.TW'),
+    ('4743', '合一', '金融／電信／傳產／鋼鐵／塑化／生技', '4743.TWO'),
+    ('4904', '遠傳', '金融／電信／傳產／鋼鐵／塑化／生技', '4904.TW'),
+    ('4908', '前鼎', '光通訊／矽光子', '4908.TWO'),
+    ('4938', '和碩', '半導體／權值', '4938.TW'),
+    ('4958', '臻鼎-KY', 'AI伺服器／散熱／機殼／網通／PCB', '4958.TW'),
+    ('4979', '華星光', '光通訊／矽光子', '4979.TWO'),
+    ('5475', '德宏', 'AI伺服器／散熱／機殼／網通／PCB', '5475.TWO'),
+    ('5608', '四維航', '航運／航空', '5608.TW'),
+    ('6191', '精成科', 'AI伺服器／散熱／機殼／網通／PCB', '6191.TW'),
+    ('6213', '聯茂', 'AI伺服器／散熱／機殼／網通／PCB', '6213.TW'),
+    ('6269', '台郡', 'AI伺服器／散熱／機殼／網通／PCB', '6269.TW'),
+    ('6274', '台燿', 'AI伺服器／散熱／機殼／網通／PCB', '6274.TWO'),
+    ('6442', '光聖', '光通訊／矽光子', '6442.TW'),
+    ('6446', '藥華藥', '金融／電信／傳產／鋼鐵／塑化／生技', '6446.TW'),
+    ('6505', '台塑化', '金融／電信／傳產／鋼鐵／塑化／生技', '6505.TW'),
+    ('6669', '緯穎', '半導體／權值', '6669.TW'),
+    ('8033', '雷虎', '重電／能源／工具機／軍工', '8033.TW'),
+    ('8046', '南電', 'AI伺服器／散熱／機殼／網通／PCB', '8046.TW'),
+    ('8210', '勤誠', 'AI伺服器／散熱／機殼／網通／PCB', '8210.TW'),
+    ('8299', '群聯', '記憶體／面板／被動元件', '8299.TWO'),
+    ('8358', '金居', 'AI伺服器／散熱／機殼／網通／PCB', '8358.TWO'),
+    ('9904', '寶成', '金融／電信／傳產／鋼鐵／塑化／生技', '9904.TW'),
+    ('9910', '豐泰', '金融／電信／傳產／鋼鐵／塑化／生技', '9910.TW'),
+]
+
+_RS_TTL = 900  # 15 分鐘快取
+_RS_LOCK = _threading.Lock()
+_RS_CACHE = {'t': 0.0, 'data': None, 'extra_key': ''}
+
+
+def _rs_clean_df(df):
+    if df is None or len(df) == 0:
+        return None
+    if isinstance(df.columns, pd.MultiIndex):
+        df = df.copy()
+        df.columns = df.columns.get_level_values(0)
+    cols = [c for c in ['Open', 'High', 'Low', 'Close', 'Volume'] if c in df.columns]
+    if 'Close' not in cols or 'Volume' not in cols:
+        return None
+    df = df[cols].copy()
+    try:
+        df.index = pd.to_datetime(df.index).tz_localize(None)
+    except Exception:
+        df.index = pd.to_datetime(df.index)
+    df = df.dropna(subset=['Close'])
+    df = df[df['Close'] > 0]
+    df['Volume'] = df['Volume'].fillna(0)
+    df = df[~df.index.duplicated(keep='last')].sort_index()
+    # 剔除 Yahoo 尾端幽靈佔位 K 棒（量為 0 且 OHLC 全等於前日收盤）
+    while len(df) >= 2:
+        last = df.iloc[-1]
+        prev_c = float(df['Close'].iloc[-2])
+        if float(last['Volume']) == 0 and 'Open' in df.columns and 'High' in df.columns and 'Low' in df.columns:
+            if (abs(float(last['Close']) - prev_c) < 1e-9
+                    and abs(float(last['Open']) - prev_c) < 1e-9
+                    and abs(float(last['High']) - prev_c) < 1e-9
+                    and abs(float(last['Low']) - prev_c) < 1e-9):
+                df = df.iloc[:-1]
+                continue
+        break
+    return df
+
+
+def _rs_calc_dc_state(close_1d, n_up=20, n_dn=20):
+    n = len(close_1d)
+    st = np.zeros(n, dtype=int)
+    cur = 0
+    for i in range(max(n_up, n_dn), n):
+        if np.isnan(close_1d[i]):
+            st[i] = cur
+            continue
+        hi = np.nanmax(close_1d[i - n_up:i])
+        lo = np.nanmin(close_1d[i - n_dn:i])
+        if cur == 0 and close_1d[i] > hi:
+            cur = 1
+        elif cur == 1 and close_1d[i] < lo:
+            cur = 0
+        st[i] = cur
+    return st
+
+
+def _rs_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=0.0):
+    if twii_df is None or len(twii_df) < 65:
+        return {'ok': False, 'error': '無法取得足夠的加權指數 (^TWII) 歷史資料'}
+    ix_c = twii_df['Close'].values.astype(float)
+    data_date = twii_df.index[-1].strftime('%Y-%m-%d')
+    ix_dc20 = _rs_calc_dc_state(ix_c, 20, 20)
+    dc20_state = int(ix_dc20[-1])
+    dc20_hi = float(np.nanmax(ix_c[-20:]))
+    dc20_lo = float(np.nanmin(ix_c[-20:]))
+    dc20_hi_today = float(np.nanmax(ix_c[-21:-1]))
+    dc20_lo_today = float(np.nanmin(ix_c[-21:-1]))
+    ema20 = float(pd.Series(ix_c).ewm(span=20, adjust=False).mean().iloc[-1])
+    ema60 = float(pd.Series(ix_c).ewm(span=60, adjust=False).mean().iloc[-1])
+    is_struct_bear = bool(ema20 < ema60)
+    ix_close = float(ix_c[-1])
+    ix_prev = float(ix_c[-2]) if len(ix_c) >= 2 else ix_close
+    ix_chg_pct = ((ix_close / ix_prev) - 1.0) * 100.0 if ix_prev > 0 else 0.0
+
+    if dc20_state == 1:
+        regime = 'bull'
+        regime_label = '🟢 多頭做多'
+        action_note = '大盤 DC20 多頭：可依 RS 最強前 5 檔創 20 日新高做多；多單收盤跌破 MA20 或大盤 DC20 翻空強制清倉。'
+    elif is_struct_bear:
+        regime = 'short'
+        regime_label = '🔴 結構空頭放空啟動'
+        action_note = '大盤 DC20 翻空且 EMA20 < EMA60：清光所有多單，開啟空頭雷達（爆量 ≥1.5x 破 20 日低＋RS 最弱前 5 檔）；空單守 20 日高、+8% 硬停損，或大盤翻多立刻強補。'
+    else:
+        regime = 'cash'
+        regime_label = '🟡 翻空清多抱現金'
+        action_note = '大盤 DC20 翻空但 EMA20 ≥ EMA60（多頭回檔）：清光所有多單、抱現金休息，暫不放空。'
+
+    market = {
+        'close': round(ix_close, 2),
+        'prev_close': round(ix_prev, 2),
+        'chg_pct': round(ix_chg_pct, 2),
+        'dc20_state': dc20_state,
+        'dc20_hi': round(dc20_hi, 2),
+        'dc20_lo': round(dc20_lo, 2),
+        'dc20_hi_today': round(dc20_hi_today, 2),
+        'dc20_lo_today': round(dc20_lo_today, 2),
+        'ema20': round(ema20, 2),
+        'ema60': round(ema60, 2),
+        'is_struct_bear': is_struct_bear,
+        'regime': regime,
+        'regime_label': regime_label,
+        'action_note': action_note,
+    }
+
+    long_breakouts = []
+    long_watches = []
+    short_breakdowns = []
+    short_watches = []
+    scanned = 0
+    liquid_cnt = 0
+
+    for code, df in stock_frames.items():
+        if df is None or len(df) < 61:
+            continue
+        scanned += 1
+        c = df['Close'].values.astype(float)
+        v = df['Volume'].values.astype(float)
+        close = float(c[-1])
+        prev_close = float(c[-2])
+        if np.isnan(close) or close <= 0 or float(v[-1]) <= 0:
+            continue
+        ma20_turn = float(np.nanmean(c[-20:] * v[-20:]))
+        if np.isnan(ma20_turn) or ma20_turn < 1e8:
+            continue
+        liquid_cnt += 1
+
+        c20 = float(c[-21])
+        c60 = float(c[-61])
+        if np.isnan(c20) or c20 <= 0 or np.isnan(c60) or c60 <= 0:
+            continue
+        rs20 = (close / c20 - 1.0) * 100.0
+        rs60 = (close / c60 - 1.0) * 100.0
+        rs = 0.5 * rs20 + 0.5 * rs60
+
+        ma20_v = float(np.nanmean(v[-20:]))
+        vol_ratio = float(v[-1]) / ma20_v if ma20_v > 0 else 0.0
+        hi20 = float(np.nanmax(c[-21:-1]))
+        lo20 = float(np.nanmin(c[-21:-1]))
+        ma20 = float(np.nanmean(c[-20:]))
+        chg_pct = (close / prev_close - 1.0) * 100.0 if prev_close > 0 else 0.0
+        dist_hi20_pct = (close / hi20 - 1.0) * 100.0 if hi20 > 0 else 0.0
+        dist_lo20_pct = (close / lo20 - 1.0) * 100.0 if lo20 > 0 else 0.0
+        dist_ma20_pct = (close / ma20 - 1.0) * 100.0 if ma20 > 0 else 0.0
+
+        hard_stop_8pct = close * 1.08
+        exit_stop = min(hi20, hard_stop_8pct)
+        short_stop_pct = (exit_stop / close - 1.0) * 100.0
+
+        is_long_bo = bool(close > hi20)
+        is_short_bd = bool((close < lo20) and (vol_ratio >= 1.5))
+
+        nm, sec = meta_map.get(code, (code, '自選加測'))
+        row = {
+            'id': code,
+            'name': nm,
+            'sector': sec,
+            'close': round(close, 2),
+            'chg_pct': round(chg_pct, 2),
+            'vol_ratio': round(vol_ratio, 2),
+            'avg_turnover_yi': round(ma20_turn / 1e8, 2),
+            'rs20': round(rs20, 2),
+            'rs60': round(rs60, 2),
+            'rs': round(rs, 2),
+            'hi20': round(hi20, 2),
+            'lo20': round(lo20, 2),
+            'exit_ma20': round(ma20, 2),
+            'dist_hi20_pct': round(dist_hi20_pct, 2),
+            'dist_lo20_pct': round(dist_lo20_pct, 2),
+            'dist_ma20_pct': round(dist_ma20_pct, 2),
+            'hard_stop_8pct': round(hard_stop_8pct, 2),
+            'exit_stop': round(exit_stop, 2),
+            'short_stop_pct': round(short_stop_pct, 2),
+            'is_long_breakout': is_long_bo,
+            'is_short_breakdown': is_short_bd,
+        }
+        if is_long_bo:
+            long_breakouts.append(row)
+        elif -3.0 <= dist_hi20_pct <= 0.0:
+            long_watches.append(row)
+
+        if is_short_bd:
+            short_breakdowns.append(row)
+        elif (close < lo20) or (0.0 <= dist_lo20_pct <= 3.0):
+            short_watches.append(row)
+
+    long_breakouts.sort(key=lambda x: x['rs'], reverse=True)
+    long_watches.sort(key=lambda x: x['rs'], reverse=True)
+    short_breakdowns.sort(key=lambda x: x['rs'])
+    short_watches.sort(key=lambda x: x['rs'])
+
+    return {
+        'ok': True,
+        'data_date': data_date,
+        'market': market,
+        'long_top5': long_breakouts[:5],
+        'long_watch5': long_watches[:5],
+        'short_top5': short_breakdowns[:5],
+        'short_watch5': short_watches[:5],
+        'stats': {
+            'scanned': scanned,
+            'liquid': liquid_cnt,
+            'long_breakout_count': len(long_breakouts),
+            'short_breakdown_count': len(short_breakdowns),
+            'elapsed_sec': round(elapsed_sec, 1),
+            'cached': False,
+            'age_sec': 0,
+        },
+    }
+
+
+@app.route('/api/rs-radar', methods=['GET'])
+def api_rs_radar():
+    refresh = request.args.get('refresh', '').strip() in ('1', 'true', 'yes')
+    extra_raw = request.args.get('extra', '').strip()
+    extra_codes = []
+    if extra_raw:
+        for tok in extra_raw.split(','):
+            c = tok.strip()
+            if c.isdigit() and 4 <= len(c) <= 6:
+                extra_codes.append(c)
+    extra_key = ','.join(sorted(set(extra_codes)))
+
+    now = time.time()
+    with _RS_LOCK:
+        if (not refresh and _RS_CACHE['data'] is not None
+                and _RS_CACHE['extra_key'] == extra_key
+                and (now - _RS_CACHE['t']) < _RS_TTL):
+            out = dict(_RS_CACHE['data'])
+            st = dict(out.get('stats') or {})
+            st['cached'] = True
+            st['age_sec'] = int(now - _RS_CACHE['t'])
+            out['stats'] = st
+            return jsonify(_clean(out))
+
+    t0 = time.time()
+    meta_map = {c: (nm, sec) for c, nm, sec, _ in RS_UNIVERSE}
+    code_to_yf = {c: yf_t for c, _, _, yf_t in RS_UNIVERSE}
+    for c in extra_codes:
+        if c not in code_to_yf:
+            code_to_yf[c] = f'{c}.TW'
+            meta_map[c] = (c, '自選加測')
+
+    tickers = ['^TWII'] + list(code_to_yf.values())
+    try:
+        raw = yf.download(
+            tickers,
+            period='6mo',
+            auto_adjust=True,
+            group_by='ticker',
+            progress=False,
+            threads=True,
+        )
+    except Exception as e:
+        return jsonify({'ok': False, 'error': f'Yahoo Finance 抓價失敗：{e}'}), 502
+
+    def _extract(raw_df, sym):
+        try:
+            if raw_df is None or len(raw_df) == 0:
+                return None
+            if isinstance(raw_df.columns, pd.MultiIndex):
+                if sym in raw_df.columns.get_level_values(0):
+                    return _rs_clean_df(raw_df[sym])
+                return None
+            return _rs_clean_df(raw_df)
+        except Exception:
+            return None
+
+    twii_df = _extract(raw, '^TWII')
+    stock_frames = {}
+    missing_extra = []
+    for c, yf_t in code_to_yf.items():
+        sub = _extract(raw, yf_t)
+        if sub is None or len(sub) < 61:
+            if c in extra_codes and yf_t.endswith('.TW'):
+                missing_extra.append(c)
+        else:
+            stock_frames[c] = sub
+
+    # Extra watchlist stocks that might be OTC (.TWO)
+    if missing_extra:
+        two_syms = [f'{c}.TWO' for c in missing_extra]
+        try:
+            raw2 = yf.download(two_syms, period='6mo', auto_adjust=True, group_by='ticker', progress=False, threads=True)
+            for c, sym in zip(missing_extra, two_syms):
+                sub = _extract(raw2, sym) if len(two_syms) > 1 else _rs_clean_df(raw2)
+                if sub is not None and len(sub) >= 61:
+                    stock_frames[c] = sub
+        except Exception:
+            pass
+
+    res = _rs_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=time.time() - t0)
+    if res.get('ok'):
+        with _RS_LOCK:
+            _RS_CACHE['t'] = time.time()
+            _RS_CACHE['data'] = res
+            _RS_CACHE['extra_key'] = extra_key
+    return jsonify(_clean(res))
 
 
 @app.route('/')

@@ -1,4 +1,5 @@
 # 東東.STOCK - 即時追蹤 + 每日戰報整合版（後端與原 GA Stock v8 相同）
+# v7.17：「🎯 RS 主流多空雷達」修復 Render 30 秒逾時 502——/api/rs-radar 改為背景執行緒掃描＋狀態機（前端輪詢 < 50ms 回應並顯示進度條），日線改 45 檔一小批循序下載（threads=4）並即時釋放記憶體，快取 30 分鐘；v7.16 全市場動態掃描與所有功能完全保留
 # v7.16：「🎯 RS 主流多空雷達」升級為全市場動態掃描（自動抓取證交所＋櫃買中心全市場 ~1,992 檔、35 個官方產業，動態鎖定成交值前 250 名＋漲跌幅前 50 名，絕不寫死名單；新增創 20 日新高／爆量破 20 日低熱門族群統計，官方行情失敗時自動備援 108 檔池）
 # v7.15：新增「🎯 RS 主流多空雷達」分頁與唯讀 /api/rs-radar（6年跨產業108檔零後見之明回測3條骨幹：大盤 DC20＋EMA20/60 三態開關、多頭創20日新高 RS 前5強＋MA20 出場、空頭爆量1.5x破20日低 RS 最弱前5弱＋20日高/+8%停損，15分鐘快取）；自選股上方強化可點擊 KPI 篩選卡「持有＋收跌（多頭未壞・拉回低接觀察）」「空手＋收漲（空手反彈觀察）」
 # v7.14：「今日決策」第 1 關改直接依大盤日線寶塔／收盤價訊號（買進・持有＝綠燈可做多；賣出・空手＝紅燈），
@@ -2136,6 +2137,12 @@ details.dec-fold > summary + * { margin-top: 10px; }
 .rs-heat-pill.long{background:rgba(255,69,58,.16);border:1px solid rgba(255,107,107,.45);color:#ff9b96;}
 .rs-heat-pill.short{background:rgba(48,209,88,.14);border:1px solid rgba(48,209,88,.45);color:#7ae89b;}
 .rs-heat-pill small{opacity:.8;font-weight:500;}
+/* v7.17：RS 雷達背景掃描進度條 */
+.rs-prog{margin:14px;padding:16px 14px;border-radius:12px;background:#0c1829;border:1px solid #1a3150;text-align:center;}
+.rs-prog-t{font-size:13.5px;font-weight:800;color:#cfe0f0;margin-bottom:10px;}
+.rs-prog-bar{height:10px;border-radius:999px;background:#13243d;overflow:hidden;border:1px solid #1f3a5c;}
+.rs-prog-fill{height:100%;width:0;background:linear-gradient(90deg,#0a84ff,#5ac8fa);transition:width .4s ease;}
+.rs-prog-sub{font-size:11.5px;color:#7aa8d0;margin-top:8px;}
 
 </style>
 </head>
@@ -2143,7 +2150,7 @@ details.dec-fold > summary + * { margin-top: 10px; }
 
 <div class="hdr">
   <div class="hdr-top">
-    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.16</span></div>
+    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.17</span></div>
     <div class="hdr-btns" id="trackBtns">
       <button class="hbtn" onclick="toggleSigHelp()">❔ 說明</button>
       <button class="hbtn" id="btnLoad" onclick="loadCloud()">⬇ 載雲端</button>
@@ -6275,17 +6282,40 @@ function stkFilterBar(g){
 }
 
 // ════════ v7.16：🎯 RS 主流多空雷達（全市場動態掃描 35 產業｜6年零後見之明回測 3 條骨幹，點開才載入）════════
-let RSR=null, RSBUSY=false, RSMSG='';
+// v7.17：後端改背景掃描，前端輪詢進度（每次輪詢 < 50ms，永不撞 Render 30 秒逾時）
+let RSR=null, RSBUSY=false, RSMSG='', RSPROG={done:0,total:0,elapsed:0,stage:''};
 async function loadRsRadar(refresh){
   if(RSBUSY) return;
-  RSBUSY=true; RSMSG='喚醒伺服器並進行全市場動態掃描（上市櫃 35 產業活躍股）…（首次約 10～25 秒，之後 15 分鐘內用快取）';
+  RSBUSY=true; RSMSG='喚醒伺服器…'; RSPROG={done:0,total:0,elapsed:0,stage:'喚醒伺服器…'};
   if(xtab==='rs') renderRsRadar();
   try{
     await wakeServer();
-    const url='/api/rs-radar'+(refresh?'?refresh=1':'');
-    const r=await fetch(url,{signal:AbortSignal.timeout(90000)});
-    const j=await r.json();
-    RSR=j||{ok:false,error:'伺服器無回應'};
+    RSMSG='掃描全市場活躍股中…（背景掃描，完成後自動顯示）';
+    RSPROG.stage='掃描全市場活躍股中…'; if(xtab==='rs') renderRsRadar();
+    let got=null, fails=0;
+    for(let i=0;i<120;i++){
+      let j=null;
+      try{
+        const r=await fetch('/api/rs-radar'+((refresh&&i===0)?'?refresh=1':''),{signal:AbortSignal.timeout(25000)});
+        j=await r.json();
+        if(!j) throw new Error('empty');
+      }catch(e){
+        fails++;
+        if(fails>=8){ got={ok:false,error:'網路連線暫時不穩，請按「↻ 重新掃描」再試'}; break; }
+        RSMSG='網路暫時不穩，重新連線中…（第 '+fails+' 次）';
+        if(xtab==='rs') renderRsRadar();
+        await new Promise(rs=>setTimeout(rs,1500));
+        continue;
+      }
+      fails=0;
+      if(j.state==='ready' || (!j.state && j.ok && j.market)){ got=j; break; }
+      if(j.state==='error' || (!j.state && j.ok===false)){ got={ok:false,error:j.error||'掃描失敗，請稍後再試'}; break; }
+      RSPROG={done:j.done||0,total:j.total||0,elapsed:j.elapsed||0,stage:j.stage||'掃描全市場活躍股中…'};
+      RSMSG=(RSPROG.stage||'掃描全市場活躍股中…')+(RSPROG.total?(' '+RSPROG.done+' / '+RSPROG.total):'')+'（已 '+RSPROG.elapsed+' 秒）';
+      if(xtab==='rs') renderRsRadar();
+      await new Promise(rs=>setTimeout(rs,1500));
+    }
+    RSR=got||{ok:false,error:'等太久了，請稍後按「↻ 重新掃描」'};
   }catch(e){
     RSR={ok:false,error:'載入逾時或失敗，請按「↻ 重新掃描」再試'};
   }
@@ -6336,7 +6366,10 @@ function renderRsRadar(){
   let h='<div class="grp-bar"><div class="x-title">🎯 RS 主流多空雷達</div>'
     +'<button class="scan-btn" onclick="RSR=null;loadRsRadar(true)"'+(RSBUSY?' disabled':'')+'>'+(RSBUSY?'掃描中…':'↻ 重新掃描')+'</button></div>';
   if(RSBUSY || !RSR){
-    m.innerHTML=h+'<div class="loading">'+(RSMSG||'載入中…')+'</div>';
+    const P=RSPROG||{}, pct=(P.total>0)?Math.min(100,Math.round(P.done/P.total*100)):0;
+    m.innerHTML=h+'<div class="rs-prog"><div class="rs-prog-t">'+decEsc(RSMSG||'載入中…')+'</div>'
+      +'<div class="rs-prog-bar"><div class="rs-prog-fill" style="width:'+pct+'%"></div></div>'
+      +'<div class="rs-prog-sub">'+(P.total>0?('進度 '+pct+'%｜'):'')+'全市場動態掃描在伺服器背景執行，畫面會自動更新，不會逾時</div></div>';
     return;
   }
   const D=RSR;
@@ -8693,7 +8726,7 @@ def api_double_bottom():
 
 
 
-# ════════ v7.15：🎯 RS 主流多空雷達（唯讀 GET /api/rs-radar，15 分鐘快取）════════
+# ════════ v7.15：🎯 RS 主流多空雷達（唯讀 GET /api/rs-radar）｜v7.17：背景執行緒掃描＋30 分鐘快取，避免 Render 30 秒逾時 ════════
 RS_UNIVERSE = [
     ('1101', '台泥', '金融／電信／傳產／鋼鐵／塑化／生技', '1101.TW'),
     ('1102', '亞泥', '金融／電信／傳產／鋼鐵／塑化／生技', '1102.TW'),
@@ -8805,7 +8838,7 @@ RS_UNIVERSE = [
     ('9910', '豐泰', '金融／電信／傳產／鋼鐵／塑化／生技', '9910.TW'),
 ]
 
-_RS_TTL = 900  # 15 分鐘快取
+_RS_TTL = 1800  # v7.17：30 分鐘快取
 _RS_LOCK = _threading.Lock()
 _RS_CACHE = {'t': 0.0, 'data': None, 'extra_key': ''}
 
@@ -9142,8 +9175,139 @@ def _rs_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=0.0, di
     }
 
 
+_RS_JOB = {'state': 'idle', 'stage': '', 'done': 0, 'total': 0, 't0': 0.0, 'error': '',
+           'running': False, 'extra_key': '', 'last_start': 0.0}
+_RS_CHUNK = 45
+
+
+def _rs_extract(raw_df, sym):
+    try:
+        if raw_df is None or len(raw_df) == 0:
+            return None
+        if isinstance(raw_df.columns, pd.MultiIndex):
+            lv0 = raw_df.columns.get_level_values(0)
+            if sym in lv0:
+                return _rs_clean_df(raw_df[sym])
+            lv1 = raw_df.columns.get_level_values(1) if raw_df.columns.nlevels > 1 else []
+            if sym in lv1:
+                return _rs_clean_df(raw_df.xs(sym, axis=1, level=1))
+            return None
+        return _rs_clean_df(raw_df)
+    except Exception:
+        return None
+
+
+def _rs_dl(tickers):
+    raw = None
+    for attempt in range(2):
+        try:
+            raw = yf.download(tickers, period='6mo', auto_adjust=True, group_by='ticker',
+                              progress=False, threads=4)
+            if raw is not None and len(raw) > 0:
+                return raw
+        except Exception:
+            raw = None
+        time.sleep(1.0)
+    return raw
+
+
+def _rs_scan_job(extra_codes, extra_key, refresh):
+    """v7.17 背景執行緒：全市場動態掃描（低記憶體分批），結果寫入 30 分鐘快取"""
+    import gc
+    st = _RS_JOB
+    t0 = time.time()
+    try:
+        st['stage'] = '正在抓取上市櫃全市場名單…'
+        code_to_yf, meta_map, disc_info = _discover_dynamic_rs_universe(force=refresh)
+        for c in extra_codes:
+            if c not in code_to_yf:
+                code_to_yf[c] = f'{c}.TW'
+                meta_map[c] = (c, (_IND.get('data') or {}).get(c, '自選加測'))
+        yf_to_code = {yf_t: c for c, yf_t in code_to_yf.items()}
+        tickers = list(code_to_yf.values())
+        st['stage'] = '抓取大盤與全市場活躍股日線…'
+        st['total'] = len(tickers)
+        st['done'] = 0
+
+        twii_df = None
+        raw = _rs_dl(['^TWII'])
+        twii_df = _rs_extract(raw, '^TWII')
+        del raw
+        gc.collect()
+
+        stock_frames = {}
+        for k in range(0, len(tickers), _RS_CHUNK):
+            chunk = tickers[k:k + _RS_CHUNK]
+            df = _rs_dl(chunk)
+            for sym in chunk:
+                c = yf_to_code.get(sym)
+                if not c:
+                    continue
+                try:
+                    sub = _rs_extract(df, sym) if len(chunk) > 1 else _rs_clean_df(df)
+                except Exception:
+                    sub = None
+                if sub is not None and len(sub) >= 61:
+                    # 只保留計算所需的最小欄位（Close／Volume），降低記憶體
+                    stock_frames[c] = sub[['Close', 'Volume']].copy()
+            del df
+            gc.collect()
+            st['done'] = min(len(tickers), k + len(chunk))
+            st['stage'] = '掃描全市場活躍股中…'
+
+        if twii_df is None or len(twii_df) < 65:
+            raw = _rs_dl(['^TWII'])
+            twii_df = _rs_extract(raw, '^TWII')
+            del raw
+            gc.collect()
+
+        # Extra watchlist stocks that might be OTC (.TWO)
+        missing_extra = [c for c in extra_codes if c not in stock_frames and code_to_yf.get(c, '').endswith('.TW')]
+        if missing_extra:
+            two_syms = [f'{c}.TWO' for c in missing_extra]
+            raw2 = _rs_dl(two_syms)
+            for c, sym in zip(missing_extra, two_syms):
+                try:
+                    sub = _rs_extract(raw2, sym) if len(two_syms) > 1 else _rs_clean_df(raw2)
+                except Exception:
+                    sub = None
+                if sub is not None and len(sub) >= 61:
+                    stock_frames[c] = sub[['Close', 'Volume']].copy()
+            del raw2
+            gc.collect()
+
+        if not stock_frames:
+            raise RuntimeError('Yahoo Finance 暫時無法取得個股日線，請稍後再試')
+
+        st['stage'] = '計算 RS 排名與多空名單…'
+        res = _rs_compute_from_frames(
+            twii_df, stock_frames, meta_map,
+            elapsed_sec=time.time() - t0,
+            disc_info=disc_info,
+        )
+        stock_frames.clear()
+        gc.collect()
+        if not res.get('ok'):
+            raise RuntimeError(res.get('error') or '計算失敗')
+        with _RS_LOCK:
+            _RS_CACHE['t'] = time.time()
+            _RS_CACHE['data'] = res
+            _RS_CACHE['extra_key'] = extra_key
+            st['state'] = 'ready'
+            st['stage'] = '完成'
+            st['error'] = ''
+    except Exception as ex:
+        with _RS_LOCK:
+            st['state'] = 'error'
+            st['error'] = str(ex)
+    finally:
+        with _RS_LOCK:
+            st['running'] = False
+
+
 @app.route('/api/rs-radar', methods=['GET'])
 def api_rs_radar():
+    """v7.17：永不阻塞。state: running／ready／error。?refresh=1 強制重掃；?extra= 自選加測代號"""
     refresh = request.args.get('refresh', '').strip() in ('1', 'true', 'yes')
     extra_raw = request.args.get('extra', '').strip()
     extra_codes = []
@@ -9155,91 +9319,50 @@ def api_rs_radar():
     extra_key = ','.join(sorted(set(extra_codes)))
 
     now = time.time()
+    st = _RS_JOB
     with _RS_LOCK:
-        if (not refresh and _RS_CACHE['data'] is not None
-                and _RS_CACHE['extra_key'] == extra_key
-                and (now - _RS_CACHE['t']) < _RS_TTL):
+        cached = (_RS_CACHE['data'] is not None and _RS_CACHE['extra_key'] == extra_key
+                  and (now - _RS_CACHE['t']) < _RS_TTL)
+        if st['running']:
+            return jsonify({'ok': True, 'state': 'running', 'stage': st['stage'], 'done': st['done'],
+                            'total': st['total'], 'elapsed': int(now - st['t0'])})
+        if cached and not refresh:
             out = dict(_RS_CACHE['data'])
-            st = dict(out.get('stats') or {})
-            st['cached'] = True
-            st['age_sec'] = int(now - _RS_CACHE['t'])
-            out['stats'] = st
+            s2 = dict(out.get('stats') or {})
+            s2['cached'] = True
+            s2['age_sec'] = int(now - _RS_CACHE['t'])
+            out['stats'] = s2
+            out['state'] = 'ready'
+            out['cached'] = True
             return jsonify(_clean(out))
-
-    t0 = time.time()
-    code_to_yf, meta_map, disc_info = _discover_dynamic_rs_universe(force=refresh)
-    for c in extra_codes:
-        if c not in code_to_yf:
-            code_to_yf[c] = f'{c}.TW'
-            meta_map[c] = (c, (_IND.get('data') or {}).get(c, '自選加測'))
-
-    def _extract(raw_df, sym):
-        try:
-            if raw_df is None or len(raw_df) == 0:
-                return None
-            if isinstance(raw_df.columns, pd.MultiIndex):
-                if sym in raw_df.columns.get_level_values(0):
-                    return _rs_clean_df(raw_df[sym])
-                return None
-            return _rs_clean_df(raw_df)
-        except Exception:
-            return None
-
-    all_tickers = ['^TWII'] + list(code_to_yf.values())
-    chunk_size = 160
-    twii_df = None
-    stock_frames = {}
-    yf_to_code = {yf_t: c for c, yf_t in code_to_yf.items()}
-
-    try:
-        for i in range(0, len(all_tickers), chunk_size):
-            chunk = all_tickers[i:i + chunk_size]
-            raw = yf.download(
-                chunk,
-                period='6mo',
-                auto_adjust=True,
-                group_by='ticker',
-                progress=False,
-                threads=True,
-            )
-            if '^TWII' in chunk and twii_df is None:
-                twii_df = _extract(raw, '^TWII')
-            for sym in chunk:
-                if sym == '^TWII':
-                    continue
-                c = yf_to_code.get(sym)
-                if not c:
-                    continue
-                sub = _extract(raw, sym) if len(chunk) > 1 else _rs_clean_df(raw)
-                if sub is not None and len(sub) >= 61:
-                    stock_frames[c] = sub
-    except Exception as e:
-        return jsonify({'ok': False, 'error': f'Yahoo Finance 抓價失敗：{e}'}), 502
-
-    # Extra watchlist stocks that might be OTC (.TWO)
-    missing_extra = [c for c in extra_codes if c not in stock_frames and code_to_yf.get(c, '').endswith('.TW')]
-    if missing_extra:
-        two_syms = [f'{c}.TWO' for c in missing_extra]
-        try:
-            raw2 = yf.download(two_syms, period='6mo', auto_adjust=True, group_by='ticker', progress=False, threads=True)
-            for c, sym in zip(missing_extra, two_syms):
-                sub = _extract(raw2, sym) if len(two_syms) > 1 else _rs_clean_df(raw2)
-                if sub is not None and len(sub) >= 61:
-                    stock_frames[c] = sub
-        except Exception:
-            pass
-
-    res = _rs_compute_from_frames(
-        twii_df, stock_frames, meta_map,
-        elapsed_sec=time.time() - t0,
-        disc_info=disc_info,
-    )
-    if res.get('ok'):
-        with _RS_LOCK:
-            _RS_CACHE['t'] = time.time()
-            _RS_CACHE['data'] = res
-            _RS_CACHE['extra_key'] = extra_key
-    return jsonify(_clean(res))
+        # 剛掃完 30 秒內的重複 refresh 不重跑
+        if refresh and cached and (now - _RS_CACHE['t']) <= 30:
+            out = dict(_RS_CACHE['data'])
+            s2 = dict(out.get('stats') or {})
+            s2['cached'] = True
+            s2['age_sec'] = int(now - _RS_CACHE['t'])
+            out['stats'] = s2
+            out['state'] = 'ready'
+            out['cached'] = True
+            return jsonify(_clean(out))
+        # 上次掃描失敗且沒有任何可用快取：回報一次 error，下一次請求再重新啟動掃描
+        if (st['state'] == 'error' and not refresh and not st.get('err_served')
+                and (_RS_CACHE['data'] is None or _RS_CACHE['extra_key'] != extra_key)):
+            st['err_served'] = True
+            return jsonify({'ok': False, 'state': 'error', 'error': st['error'] or '掃描失敗，請稍後再試'})
+        st['running'] = True
+        st['state'] = 'running'
+        st['stage'] = '正在抓取上市櫃全市場名單…'
+        st['done'] = 0
+        st['total'] = 0
+        st['t0'] = now
+        st['last_start'] = now
+        st['error'] = ''
+        st['err_served'] = False
+        st['extra_key'] = extra_key
+        _threading.Thread(target=_rs_scan_job, args=(extra_codes, extra_key, refresh), daemon=True).start()
+    return jsonify({'ok': True, 'state': 'running', 'stage': '正在抓取上市櫃全市場名單…',
+                    'done': 0, 'total': 0, 'elapsed': 0})
 
 
 @app.route('/')

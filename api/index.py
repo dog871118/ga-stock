@@ -1,4 +1,7 @@
 # 東東.STOCK - 即時追蹤 + 每日戰報整合版（後端與原 GA Stock v8 相同）
+# v7.23：在「📐 姍氏布林」分頁上半部新增「🧭 姍氏分時雷達」與唯讀 GET /api/shan-intraday（小台／微台／0050期近全、加權、0050，並支援自訂台股／ETF 代號，前端 localStorage 保存）：大週期定位（30分240T、60分60T/120T/240T 斜率、60分22T 中軌、日線5T 乖離）、5分K 雷達（60T/120T/240T、120撞240、黃金切割與 5分240T 重疊、爆量承接針）、四週期 22T 布林＋9KD、收K站穩確認、區間／趨勢盤、夜盤參考標註、一句話結論與點位階梯；期貨歷史以背景執行緒逐檔串流處理期交所逐筆檔並疊加 mis.taifex 當日 1 分K；原姍氏布林下半部與所有既有交易邏輯完全不變
+# v7.22：新增兩個內建主流分頁「🧩 軟體-系統整合」（5212 凌網、6898 程曦資訊、7823 奧義賽博-KY創、6697 東捷資訊、7547 碩網、6902 GOGOLOOK）與「📡 電子中游-網通」（5388 中磊、5353 台林、3596 智易、3704 合勤控、6263 普萊德、3558 神準），以唯讀 GET /api/batch 載入原本的訊號卡，不寫雲端自選群組；RS 主流多空雷達「資服資安」主題補齊上述 6 檔資服股，並新增「網通」主題收錄上述 6 檔網通股；其他交易邏輯完全不變
+# v7.21：補齊「🎯 RS 主流多空雷達」16 大細分主題中 'PCB/CCL/ABF' 清單（16→29 檔），新增 2316 楠梓電、3715 定穎投控、8155 博智、2355 敬鵬、8039 台虹、6153 嘉聯益、5349 先豐、6278 台表科、5469 瀚宇博、5439 高技、4927 泰鼎-KY、6672 騰輝電子-KY、8021 尖點，避免中小型 PCB 起爆股被歸到官方大類「電子零組件業」而看不出 PCB 族群發動；100% 保留 v7.20 逆勢試單通道與所有既有功能
 # v7.20：新增「⚡ 空頭期・逆勢最強主流小倉試單通道」（依使用者 2026-12-22 拍板，免回測直接納入）：大盤非多頭（regime != bull）時，若多頭 #1 主流族群 ≥2 檔創 20 日新高且均 RS ≥ +25%，開放小倉 15%～20% 切入該族「距 MA20 ≤ 15%」的前 1～2 強；緊防守＝收盤跌破 10MA 或 −7% 硬停損取較近者；龍頭皆過熱（>15%）則列出前 1～2 強的 10MA／「持有＋收跌」低接參考價。/api/rs-radar 新增 counter_trend_probe 與個股 ma10 欄位，RS 雷達頁在非多頭時顯示試單通道區塊；100% 保留 v7.19 族群點擊展開與所有既有功能
 # v7.19：「🎯 RS 主流多空雷達」族群標籤與 Top-2 主流／重災族群卡片改為可點擊（電腦點擊＋手機觸控），點開即在下方展開該族群「全部」個股明細表（收盤價、漲跌、RS、量比、出場防守、距高／低點等，沿用 renderRsTable）；後端 breakout/breakdown_sectors 與 leading_*_themes 新增 stocks 完整清單（多頭 RS 由大到小、空頭由小到大），族群熱度顯示上限由 8 個提高到 20 個；100% 保留 v7.18 與所有既有功能
 # v7.18：「🎯 RS 主流多空雷達」升級 D 版主流歸納引擎（7年163檔零後見之明回測 +4,579.7%、CAGR +73.8%、連7年正報酬）：16大細分主題＋官方35產業動態補齊、低量點火放寬（20日均量≥5,000萬 OR 今日≥1億，以未還原真實成交額計算）、先歸納 Top-2 主流／重災族群（≥2檔創高／破底且平均RS前2）再從主流內優先挑前5強（每族上限3檔），並標註「🆕 首日突破／破底」與「距 MA20 風險區間（≤12%起漲區／>20%等拉回）」；100% 保留 v7.17 背景掃描與所有既有功能
@@ -2211,13 +2214,56 @@ button.rs-heat-pill.short.active{background:rgba(48,209,88,.38);color:#fff;borde
 .rs-probe .pk-wrap{margin:0;}
 .rs-probe-rule{margin-top:7px;font-size:11.5px;color:#9cc2e6;line-height:1.6;}
 
+
+/* v7.23：🧭 姍氏分時雷達 */
+.sir-box{margin:8px 10px 4px;padding:10px;background:#0b1728;border:1px solid #24507e;border-radius:12px;color:#dbe7f3;}
+.sir-head{display:flex;justify-content:space-between;align-items:center;gap:8px;}
+.sir-refresh{padding:6px 10px;border-radius:8px;border:1px solid #38bdf8;background:#12304f;color:#fff;font-weight:700;cursor:pointer;}
+.sir-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;}
+.sir-btn{padding:7px 10px;border-radius:9px;border:1px solid #1e3a5f;background:#0e1c30;color:#bcd0e4;font-size:13px;font-weight:700;cursor:pointer;}
+.sir-btn.on{background:#1d4e7a;border-color:#38bdf8;color:#fff;}
+.sir-cus{display:inline-flex;align-items:stretch;}
+.sir-cus .sir-btn{border-radius:9px 0 0 9px;}
+.sir-del{border:1px solid #1e3a5f;border-left:none;border-radius:0 9px 9px 0;background:#2a1a22;color:#ff8a80;padding:0 7px;cursor:pointer;}
+.sir-add{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px;color:#9fb6cc;margin-bottom:6px;}
+.sir-add input{width:170px;padding:6px 8px;border-radius:8px;border:1px solid #1e3a5f;background:#07111f;color:#fff;font-size:14px;}
+.sir-hint{font-size:11px;color:#6f8fae;}
+.sir-msg{margin:6px 0;}
+.sir-err{margin:6px 0;color:#ff9f0a;font-size:13px;}
+.sir-concl{margin:8px 0;padding:10px;border-radius:10px;background:#10243c;border-left:4px solid #ffd60a;}
+.sir-meta{font-size:12.5px;color:#9fb6cc;}
+.sir-px{color:#fff;font-size:18px;}
+.sir-cline{font-size:15px;font-weight:700;line-height:1.55;margin:6px 0;color:#fff;}
+.sir-tags{display:flex;flex-wrap:wrap;gap:6px;}
+.sir-tag{font-size:12px;padding:3px 8px;border-radius:999px;background:#1a2f4a;color:#cfe3f7;}
+.sir-tag.rg{background:#3a2f0b;color:#ffd60a;}
+.sir-tag.tr{background:#3b1620;color:#ff9f9f;}
+.sir-tag.nt{background:#2b2150;color:#d6c8ff;}
+.sir-tag.dy{background:#0f3326;color:#8ff0b5;}
+.sir-small{font-size:11.5px;color:#8fa9c4;margin-top:5px;line-height:1.5;}
+.sir-sec{margin:12px 0 6px;font-weight:800;color:#8fd3ff;font-size:14px;}
+.sir-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;}
+.sir-c{background:#0e1c30;border:1px solid #1e3a5f;border-radius:9px;padding:6px 8px;}
+.sir-wide{grid-column:1 / -1;}
+.sir-l{font-size:11.5px;color:#7aa8d0;}
+.sir-v{font-size:15px;font-weight:800;color:#fff;}
+.sir-s{font-size:11.5px;color:#9fb6cc;}
+.sir-fib{margin-top:6px;font-size:12.5px;line-height:1.6;color:#dbe7f3;}
+.sir-ov{color:#ffd60a;font-weight:800;}
+.sir-t{font-size:12.5px;}
+.sir-t td,.sir-t th{padding:5px 6px;white-space:nowrap;}
+.sir-cur td{background:#3a3410;}
+.sir-ovr td{background:#3a2a08;outline:1px solid #ffd60a;}
+.sir-div{margin:12px 12px 2px;font-size:12.5px;color:#7aa8d0;border-top:1px dashed #24507e;padding-top:8px;}
+@media (max-width:560px){.sir-grid{grid-template-columns:repeat(2,1fr);}.sir-cline{font-size:14px;}.sir-t{font-size:12px;}}
+
 </style>
 </head>
 <body>
 
 <div class="hdr">
   <div class="hdr-top">
-    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.20</span></div>
+    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.23</span></div>
     <div class="hdr-btns" id="trackBtns">
       <button class="hbtn" onclick="toggleSigHelp()">❔ 說明</button>
       <button class="hbtn" id="btnLoad" onclick="loadCloud()">⬇ 載雲端</button>
@@ -5892,9 +5938,9 @@ function rptTmr(){
 
 // ════════ v7.8：今日漲幅／跌幅前50 ＋ 精選 3+5（多空都列）════════
 let xtab=null;  // null＝自選群組；'up'／'down'／'picks'＝v7.8 新分頁
-const XTABS=[['rs','🎯 RS主流多空雷達'],['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5'],['dbl','🦶 雙腳候選清單'],['shan','📐 姍氏布林']];  // v7.15：新增RS主流多空雷達
+const XTABS=[['rs','🎯 RS主流多空雷達'],['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5'],['dbl','🦶 雙腳候選清單'],['shan','📐 姍氏布林'],['si','🧩 軟體-系統整合'],['nc','📡 電子中游-網通']];  // v7.22：兩大主流內建分頁  // v7.15：新增RS主流多空雷達
 function xsw(t){ xtab=t; renderTabs(); renderX(); window.scrollTo(0,0); }
-function renderX(){ if(xtab==='rs') renderRsRadar(); else if(xtab==='picks') renderPicks(); else if(xtab==='dbl') renderDbl(); else if(xtab==='shan') renderShan(); else renderMovers(xtab); }
+function renderX(){ if(xtab==='rs') renderRsRadar(); else if(xtab==='picks') renderPicks(); else if(xtab==='dbl') renderDbl(); else if(xtab==='shan') renderShan(); else if(THLIST[xtab]) renderThemeList(xtab); else renderMovers(xtab); }  // v7.22
 
 // ── 漲跌幅前50 ──
 const MOV={up:null,down:null}, MOVLOAD={up:false,down:false}, MOVCARD={};
@@ -5985,6 +6031,58 @@ async function loadMoverCards(dir){
   if(xtab===dir) renderMovers(dir);
 }
 function mvGoto(id){ const el=document.getElementById('mvc-'+id); if(el) el.scrollIntoView({block:'start',behavior:'smooth'}); }
+
+// ════════ v7.22：兩大主流內建分頁（軟體-系統整合／電子中游-網通）｜唯讀 GET /api/batch 載入原本訊號卡，不寫入雲端自選群組 ════════
+const THLIST={
+  si:{title:'軟體-系統整合（資服）', rows:[['5212','凌網','上櫃'],['6898','程曦資訊','上櫃'],['7823','奧義賽博-KY創','上市'],['6697','東捷資訊','上櫃'],['7547','碩網','上櫃'],['6902','GOGOLOOK','上市']]},
+  nc:{title:'電子中游-網通', rows:[['5388','中磊','上市'],['5353','台林','上櫃'],['3596','智易','上市'],['3704','合勤控','上市'],['6263','普萊德','上櫃'],['3558','神準','上櫃']]}
+};
+const THCARD={}, THLOAD={};
+function renderThemeList(k){
+  const m=document.getElementById('main'), T=THLIST[k];
+  if(!T) return;
+  const ids=T.rows.map(r=>r[0]), have=ids.filter(id=>THCARD[id]&&THCARD[id].daily).length;
+  let h='<div class="grp-bar"><div class="x-title">'+T.title+'（'+ids.length+' 檔）</div><button class="scan-btn" id="thScanBtn" onclick="scanThemeList('+"'"+k+"'"+')">'
+    +(THLOAD[k]?'掃描中…':(have<ids.length?'⚡ 掃描':'↻ 重新掃描'))+'</button></div>';
+  h+='<div class="mv-tbl"><div class="mv-row mv-hdr"><span>#</span><span>代號</span><span>名稱</span><span>收盤</span><span>漲跌幅</span><span>日線</span><span>所屬群組</span></div>';
+  h+=T.rows.map((r,i)=>{
+    const c=THCARD[r[0]], ok=c&&c.daily, pct=ok&&c.chg_pct!=null?Number(c.chg_pct):null;
+    const col=pct==null?'#7aa8d0':(pct>=0?'#ff453a':'#30d158');
+    const gs=inGroups(r[0]);
+    return '<div class="mv-row" onclick="thGoto('+"'"+r[0]+"'"+')">'
+      +'<span class="mv-rk">'+(i+1)+'</span><span class="dm-id">'+r[0]+'</span>'
+      +'<span class="mv-nm">'+((ok&&c.name)||r[1])+'<small>'+r[2]+'</small></span>'
+      +'<span>'+(ok&&c.price!=null?c.price:'—')+'</span>'
+      +'<span style="color:'+col+';font-weight:800">'+(pct==null?'—':((pct>=0?'+':'')+pct.toFixed(2)+'%'))+'</span>'
+      +'<span class="'+(ok?sigColor(c.daily.action):'')+'">'+(ok?c.daily.action:'—')+'</span>'
+      +'<span class="mv-gp">'+(gs.length?'<b>★ '+gs.join('、')+'</b>':'')+'</span></div>';
+  }).join('');
+  h+='</div><div class="x-note">內建主流清單（不佔用自選群組、不會寫入雲端）。★＝已在你的自選群組裡。按「⚡ 掃描」載入下方訊號卡。</div>';
+  if(have){
+    h+='<div class="x-sec">訊號卡（東東STOCK 原本的日／週訊號、均線、布林、評分、五段式）</div>';
+    h+=ids.filter(id=>THCARD[id]&&THCARD[id].daily).map((id,i)=>'<div id="thc-'+id+'">'+rc(Object.assign({id:id},THCARD[id]),-1,i,true)+'</div>').join('');
+  } else if(!THLOAD[k]) {
+    h+='<div class="empty">尚未掃描<br>按右上「⚡ 掃描」載入 '+ids.length+' 檔訊號</div>';
+  }
+  m.innerHTML=h;
+}
+async function scanThemeList(k){
+  if(THLOAD[k]) return;
+  THLOAD[k]=true; renderThemeList(k);
+  await wakeServer();
+  const ids=THLIST[k].rows.map(r=>r[0]);
+  for(let t=0;t<2;t++){
+    try{
+      const res=await fetch('/api/batch?ids='+encodeURIComponent(ids.join(',')),{signal:AbortSignal.timeout(60000)});
+      if(!res.ok) throw new Error('HTTP '+res.status);
+      Object.assign(THCARD,await res.json()); break;
+    }catch(e){ await new Promise(rs=>setTimeout(rs,3000)); }
+  }
+  THLOAD[k]=false;
+  if(xtab===k) renderThemeList(k);
+}
+function thGoto(id){ const el=document.getElementById('thc-'+id); if(el) el.scrollIntoView({block:'start',behavior:'smooth'}); }
+
 
 // ── 精選 3+5：規則（2026-12-15 使用者定案；數字皆系統自算）──
 const PK={SHORT_TGT:0.10,SWING_TGT:0.20,MIN_RR:2,MAX_STOP:0.12,MIN_STOP_S:0.03,MIN_STOP_W:0.03,
@@ -6772,6 +6870,117 @@ async function shanLoadCloud(){
   catch(e){ SHAN.msg='讀取失敗，請稍後再試，或到自選群組按 ⚡ 掃描'; }
   SHAN.busy=false; renderShan();
 }
+
+// ════════ v7.23：🧭 姍氏分時雷達（放在「📐 姍氏布林」分頁上半部；下半部原本個股日線 22T 布林篩選不變）════════
+// 唯讀 GET /api/shan-intraday?symbol=…；自訂代號只存在本機 localStorage，不做任何 POST。
+const SIR_BUILTIN=[['MTX','小台近全'],['TMF','微台近全'],['NYF','0050期近全'],['TWII','加權日盤'],['0050','0050日盤']];
+const SIR_LS='dd_shan_intraday_custom_v723', SIR_LS_CUR='dd_shan_intraday_cur_v723';
+let SIR={sym:'MTX',data:null,busy:false,msg:'',poll:null,input:'',err:''};
+function sirCustom(){ try{ const a=JSON.parse(localStorage.getItem(SIR_LS)||'[]'); return Array.isArray(a)?a.filter(x=>typeof x==='string'):[]; }catch(e){ return []; } }
+function sirSaveCustom(a){ try{ localStorage.setItem(SIR_LS,JSON.stringify(a)); }catch(e){} }
+function sirF(x,p){ if(x==null||isNaN(x)) return '—'; const d=(p==null?((SIR.data&&SIR.data.decimals!=null)?SIR.data.decimals:0):p); return Number(x).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}); }
+function sirSlope(s){ if(!s) return ''; const c=s==='上揚'?'#ff6b6b':s==='下彎'?'#30d158':'#9fb6cc'; const a=s==='上揚'?'↑':s==='下彎'?'↓':s==='走平'?'→':''; return '<span style="color:'+c+'">'+a+decEsc(s)+'</span>'; }
+function sirRerender(){ if(xtab==='shan') renderShan(); }
+async function sirLoad(sym, refresh){
+  if(sym) SIR.sym=sym;
+  try{ localStorage.setItem(SIR_LS_CUR,SIR.sym); }catch(e){}
+  if(SIR.poll){ clearTimeout(SIR.poll); SIR.poll=null; }
+  SIR.busy=true; SIR.err=''; SIR.msg='讀取 '+SIR.sym+' 分時資料…'; sirRerender();
+  const want=SIR.sym;
+  try{
+    if(typeof wakeServer==='function') { try{ await wakeServer(); }catch(e){} }
+    const r=await fetch('/api/shan-intraday?symbol='+encodeURIComponent(want)+(refresh?'&refresh=1':''),{signal:AbortSignal.timeout(40000)});
+    const j=await r.json();
+    if(want!==SIR.sym) return;
+    if(j.state==='running'){
+      SIR.msg='⏳ 首次載入期貨近全歷史（期交所逐筆檔，背景處理）：'+decEsc(j.stage||'')+(j.total?'　'+j.done+'/'+j.total:'')+(j.elapsed?'　已 '+j.elapsed+' 秒':'')+'<br><span style="color:#9fb6cc">約需數分鐘，完成後自動顯示；期間可先看加權／0050／自訂個股。</span>';
+      SIR.busy=false; sirRerender();
+      SIR.poll=setTimeout(()=>sirLoad(want,false),4000);
+      return;
+    }
+    if(!j.ok || j.state==='error'){ SIR.err=j.error||'讀取失敗'; SIR.data=null; }
+    else { SIR.data=j; SIR.msg=''; }
+  }catch(e){ SIR.err='讀取失敗：'+(e&&e.message?e.message:e); }
+  SIR.busy=false; sirRerender();
+}
+function sirPick(sym){ if(sym===SIR.sym && SIR.data) { sirRerender(); return; } SIR.data=null; sirLoad(sym,false); }
+function sirAdd(){
+  const el=document.getElementById('sirInput');
+  let v=(el?el.value:SIR.input).trim().toUpperCase().replace(/[.]TWO?$/,'');
+  if(!/^[0-9]{4,6}[A-Z]?$/.test(v)){ SIR.err='請輸入台股／ETF 代號，例如 2330、2316、00685L'; sirRerender(); return; }
+  const a=sirCustom(); if(!a.includes(v) && !SIR_BUILTIN.some(b=>b[0]===v)){ a.push(v); sirSaveCustom(a); }
+  SIR.input=''; SIR.data=null; sirLoad(v,false);
+}
+function sirDel(v){ sirSaveCustom(sirCustom().filter(x=>x!==v)); if(SIR.sym===v){ SIR.data=null; sirLoad('MTX',false); } else sirRerender(); }
+function sirEnsure(){ if(!SIR.data && !SIR.busy && !SIR.poll && !SIR.err){ let c='MTX'; try{ c=localStorage.getItem(SIR_LS_CUR)||'MTX'; }catch(e){} SIR.sym=c; setTimeout(()=>sirLoad(c,false),0); } }
+function sirPanel(){
+  sirEnsure();
+  const D=SIR.data, custom=sirCustom();
+  let h='<div class="sir-box">';
+  h+='<div class="sir-head"><div class="x-title">🧭 姍氏分時雷達</div><button class="sir-refresh" onclick="sirLoad(null,true)"'+(SIR.busy?' disabled':'')+'>🔄 重新整理</button></div>';
+  h+='<div class="sir-tabs">'
+    +SIR_BUILTIN.map(([k,l])=>'<button class="sir-btn'+(SIR.sym===k?' on':'')+'" onclick="sirPick(\\''+k+'\\')">'+l+'</button>').join('')
+    +custom.map(c=>'<span class="sir-cus'+(SIR.sym===c?' on':'')+'"><button class="sir-btn'+(SIR.sym===c?' on':'')+'" onclick="sirPick(\\''+c+'\\')">'+decEsc(c)+'</button><button class="sir-del" title="刪除自訂代號" onclick="sirDel(\\''+c+'\\')">✕</button></span>').join('')
+    +'</div>';
+  h+='<div class="sir-add"><span>＋自訂代號</span><input id="sirInput" inputmode="text" placeholder="例如 2330、2316、00685L" value="'+decEsc(SIR.input)+'" oninput="SIR.input=this.value" onkeydown="if(event.key===\\'Enter\\'){sirAdd()}">'
+    +'<button class="sir-btn" onclick="sirAdd()">加入</button><span class="sir-hint">自動判斷上市／上櫃，存在本機，重新整理仍保留</span></div>';
+  if(SIR.msg) h+='<div class="loading sir-msg">'+SIR.msg+'</div>';
+  if(SIR.err) h+='<div class="sir-err">⚠ '+decEsc(SIR.err)+'</div>';
+  if(D && D.symbol===SIR.sym){
+    const p=D.decimals;
+    h+='<div class="sir-concl"><div class="sir-meta"><b>'+decEsc(D.symbol)+'</b> '+decEsc(D.name||'')+'　現價 <b class="sir-px">'+sirF(D.price,p)+'</b>　<span>'+decEsc(D.session||'')+'・最後一根 '+decEsc(D.last_bar||'')+'</span></div>'
+      +'<div class="sir-cline">'+decEsc(D.conclusion||'')+'</div>'
+      +'<div class="sir-tags"><span class="sir-tag '+(D.regime&&D.regime.type==='區間盤'?'rg':'tr')+'">盤型：'+decEsc((D.regime||{}).type||'—')+'</span>'
+      +(D.night?'<span class="sir-tag nt">'+decEsc(D.night_note)+'</span>':'<span class="sir-tag dy">☀️ 日盤資料</span>')
+      +(D.live_warning?'<span class="sir-tag nt">'+decEsc(D.live_warning)+'</span>':'')+(D.history_updating?'<span class="sir-tag">歷史更新中…</span>':'')+'</div>'
+      +(D.regime&&D.regime.note?'<div class="sir-small">'+decEsc(D.regime.note)+'｜'+decEsc(D.regime.reason||'')+'</div>':'')
+      +'</div>';
+    // 大週期定位
+    const B=D.big||{};
+    const cell=(lab,v,sl,vs)=>'<div class="sir-c"><div class="sir-l">'+lab+'</div><div class="sir-v">'+(v==null?'—':sirF(v,p))+' '+sirSlope(sl)+'</div>'+(vs?'<div class="sir-s">現價在其'+vs+'</div>':'')+'</div>';
+    h+='<div class="sir-sec">① 大週期定位</div><div class="sir-grid">'
+      +cell('30分240T',B.m30_240,B.m30_240_slope,B.close_vs_m30_240)
+      +cell('60分60T',B.m60_60,B.m60_60_slope,B.close_vs_m60_60)
+      +cell('60分120T',B.m60_120,B.m60_120_slope,B.close_vs_m60_120)
+      +cell('60分240T 生命線',B.m60_240,B.m60_240_slope,B.close_vs_m60_240)
+      +cell('60分22T 布林中軌',B.m60_bb_mid,B.m60_bb_mid_slope,'')
+      +'<div class="sir-c"><div class="sir-l">日線5T'+(B.d_date?'（'+decEsc(B.d_date)+'）':'')+'</div><div class="sir-v">'+(B.d_5==null?'—':sirF(B.d_5,p))+' '+sirSlope(B.d_5_slope)+'</div><div class="sir-s">乖離 '+(B.d_5_bias_pct==null?'—':((B.d_5_bias_pct>0?'+':'')+B.d_5_bias_pct+'%'))+(B.d_5_note?'・'+decEsc(B.d_5_note):'')+'</div></div>'
+      +'</div>';
+    // 5分雷達
+    const M=D.m5||{}, X=M.cross_120_240||{}, F=M.fib;
+    h+='<div class="sir-sec">② 5分K 實戰雷達</div><div class="sir-grid">'
+      +cell('5分60T',M.ma60,M.ma60_slope,'')+cell('5分120T',M.ma120,M.ma120_slope,'')+cell('5分240T',M.ma240,M.ma240_slope,'')
+      +'<div class="sir-c sir-wide"><div class="sir-l">120T 撞 240T</div><div class="sir-s" style="font-size:13px;color:#e6eef7">'+decEsc(X.text||X.state||'—')+(X.last_cross?'<br>最近交叉：'+decEsc(X.last_cross):'')+'</div></div></div>';
+    if(F){
+      const ov=(F.overlap_with_5m240||[]);
+      h+='<div class="sir-fib">黃金切割（'+decEsc(F.timeframe)+'近波段 '+decEsc(F.direction)+'：'+decEsc(F.swing_from.type)+' '+sirF(F.swing_from.price,p)+' → '+decEsc(F.swing_to.type)+' '+sirF(F.swing_to.price,p)+'）　'
+        +['0.382','0.500','0.618'].map(k=>'<span class="'+(ov.some(o=>o.fib===k)?'sir-ov':'')+'">'+k+'＝'+sirF(F.levels[k],p)+'</span>').join('　')
+        +(ov.length?'<br><b class="sir-ov">★ 雙重重疊區：5分240T 與黃金切割 '+ov.map(o=>o.fib).join('、')+' 重疊（'+sirF(ov[0].zone[0],p)+'～'+sirF(ov[0].zone[1],p)+'）</b>':'')+'</div>';
+    }
+    const AB=M.absorption||[];
+    h+='<div class="sir-fib">爆量承接針（近 12 根 5分K，量 ≥ 前 5T／10T 均量 2 倍）：'+(AB.length?AB.map(a=>a.note?decEsc(a.note):('<br>'+decEsc(a.t)+'　'+decEsc(a.tag)+'　量 '+a.x5T+'x(5T)／'+a.x10T+'x(10T)　低 '+sirF(a.l,p)+(a.near_support&&a.near_support.length?'　靠近 '+decEsc(a.near_support.join('、')):''))).join(''):'近期沒有爆量 K')+'</div>';
+    // 階梯
+    h+='<div class="sir-sec">③ 關鍵點位階梯（由高到低）</div><div class="pk-wrap"><table class="pk-t sir-t"><tr><th>價位</th><th>位置</th><th>點位</th><th>距現價</th></tr>'
+      +(D.ladder||[]).map(x=>{
+        const isP=x.kind==='price';
+        const col=isP?'#ffd60a':x.side==='壓力'?'#ff8a80':'#7ee787';
+        return '<tr class="'+(isP?'sir-cur ':'')+(x.overlap?'sir-ovr':'')+'"><td style="color:'+col+';font-weight:800">'+sirF(x.price,p)+'</td><td>'+decEsc(x.side)+'</td><td>'+(x.overlap?'★ ':'')+decEsc(x.label)+'</td><td>'+(x.dist_pct==null?'—':(x.dist_pct>0?'+':'')+x.dist_pct+'%')+'</td></tr>';
+      }).join('')+'</table></div>';
+    // 四週期
+    const T=D.tfs||{};
+    h+='<div class="sir-sec">④ 四週期 22T 布林 ＋ 9KD</div><div class="pk-wrap"><table class="pk-t sir-t" style="min-width:640px"><tr><th>週期</th><th>22T 上／中／下軌</th><th>%B・位置</th><th>帶寬</th><th>KD</th><th>KD 狀態</th><th>30根背離</th></tr>'
+      +['5','15','30','60'].map(k=>{ const t=T[k]||{}; return '<tr><td><b>'+k+'分</b></td><td>'+sirF(t.bb_up,p)+'／'+sirF(t.bb_mid,p)+' '+sirSlope(t.bb_mid_slope)+'／'+sirF(t.bb_lo,p)+'</td><td>'+(t.pctB==null?'—':t.pctB)+'・'+decEsc(t.bb_pos||'')+'</td><td>'+(t.bb_bw_pct==null?'—':t.bb_bw_pct+'%')+'</td><td>K '+(t.K==null?'—':t.K)+'<br>D '+(t.D==null?'—':t.D)+'</td><td>'+decEsc(t.kd_state||'')+'</td><td>'+decEsc(t.kd_div||'')+'</td></tr>'; }).join('')
+      +'</table></div>';
+    // 站穩
+    const S=D.stand||[];
+    h+='<div class="sir-sec">⑤ 站穩確認（收K後不再跌破）</div><div class="pk-wrap"><table class="pk-t sir-t"><tr><th>關鍵位</th><th>價位</th><th>狀態</th></tr>'
+      +S.map(x=>'<tr><td>'+decEsc(x.level)+'</td><td>'+sirF(x.price,p)+'</td><td style="color:'+(x.key==='hold_above'?'#ff8a80':x.key==='below'?'#7ee787':'#ffd60a')+'">'+decEsc(x.status)+'</td></tr>').join('')+'</table></div>';
+    h+='<div class="sir-small">資料來源：'+decEsc(D.source||'')+(D.contract?'｜合約月份 '+decEsc(D.contract):'')+(D.live_sessions&&D.live_sessions.length?'｜即時疊加 '+decEsc(D.live_sessions.join('、')):'')+'｜產生時間 '+decEsc(D.generated_at||'')+'（台灣時間）<br>姍氏方法為輔助判讀，不取代寶塔線與雙軌制的進出場紀律。</div>';
+  }
+  h+='</div><div class="sir-div">📐 以下為原本的個股日線 22T 布林篩選</div>';
+  return h;
+}
+
 function renderShan(){
   const m=document.getElementById('main'); if(!m) return;
   const P=SHAN, U=shanUniverse();
@@ -6783,7 +6992,8 @@ function renderShan(){
   const dates=[...new Set(U.list.map(s=>s.data_date).filter(Boolean))].sort();
   const sel=(k,opts)=>'<select onchange="shanSet(\\''+k+'\\',Number(this.value))">'+opts.map(([v,l])=>'<option value="'+v+'"'+(P[k]===v?' selected':'')+'>'+l+'</option>').join('')+'</select>';
   const chk=(k,l)=>'<label><input type="checkbox"'+(P[k]?' checked':'')+' onchange="shanSet(\\''+k+'\\',this.checked)"> '+l+'</label>';
-  let h='<div class="grp-bar"><div class="x-title">📐 姍氏布林（22T 布林量化篩選）</div></div>';
+  let h=sirPanel();  // v7.23：上半部姍氏分時雷達
+  h+='<div class="grp-bar"><div class="x-title">📐 姍氏布林（22T 布林量化篩選）</div></div>';
   h+='<div class="x-note">用自選群組已掃描的資料，在瀏覽器即時篩選（切換參數不重新抓資料）。<b>只是篩選工具，不是買賣訊號</b>；原本的日線／週線訊號、精選3+5 都沒有改。</div>';
   h+='<div class="shan-modes">'
     +[['A','A 中軌順勢多'],['B','B 下軌天地單候選'],['ALL','全部（依評分）']].map(([k,l])=>'<button class="shan-mbtn'+(P.mode===k?' on':'')+'" onclick="shanSet(\\'mode\\',\\''+k+'\\')">'+l+'</button>').join('')+'</div>';
@@ -9074,9 +9284,13 @@ RS_FINE_THEMES = {
     'AI伺服器': ['2382', '3231', '2376', '6669', '2356', '2317', '2308', '2301', '3013', '8210', '2345', '2357'],
     '散熱': ['3017', '3324', '3653', '2421', '6230', '3338', '3483', '8996', '3071'],
     '光通訊CPO': ['3081', '6442', '4979', '3163', '3363', '4908', '3450', '4977', '6426', '2455'],
-    'PCB/CCL/ABF': ['2383', '2368', '6274', '6213', '3037', '3189', '8046', '1815', '5475', '2313', '3044', '4958', '8358', '2367', '6191', '6269'],
+    # v7.21：補齊中小型 PCB／CCL／ABF／軟板 13 檔（2316 楠梓電、3715 定穎投控、8155 博智、2355 敬鵬、8039 台虹、6153 嘉聯益、5349 先豐、6278 台表科、5469 瀚宇博、5439 高技、4927 泰鼎-KY、6672 騰輝電子-KY、8021 尖點）
+    'PCB/CCL/ABF': ['2383', '2368', '6274', '6213', '3037', '3189', '8046', '1815', '5475', '2313', '3044', '4958', '8358', '2367', '6191', '6269', '2316', '3715', '8155', '2355', '8039', '6153', '5349', '6278', '5469', '5439', '4927', '6672', '8021'],
     '記憶體': ['2344', '2408', '8299', '3260', '2337', '4967', '8271', '3006', '8110', '2451'],
-    '資服資安': ['6590', '8272', '7765', '3147', '6112', '2453', '2471', '6140', '6689', '6752', '5203', '6214'],
+    # v7.22：補齊軟體-系統整合 6 檔（5212 凌網、6898 程曦資訊、7823 奧義賽博-KY創、6697 東捷資訊、7547 碩網、6902 GOGOLOOK）
+    '資服資安': ['6590', '8272', '7765', '3147', '6112', '2453', '2471', '6140', '6689', '6752', '5203', '6214', '5212', '6898', '7823', '6697', '7547', '6902'],
+    # v7.22：新增「網通」主題（5388 中磊、5353 台林、3596 智易、3704 合勤控、6263 普萊德、3558 神準）
+    '網通': ['5388', '5353', '3596', '3704', '6263', '3558'],
     '半導體設備CoWoS': ['3131', '3583', '6187', '6640', '3680', '2464', '6196', '2404', '5536', '3413'],
     '晶圓IC設計': ['2330', '2454', '2303', '3034', '3711', '3661', '3443', '3529', '2379', '5269', '6415', '2342'],
     '重電綠能': ['1519', '1513', '1503', '1514', '1609', '1605', '6806', '9958', '1504'],
@@ -9830,6 +10044,1204 @@ def api_rs_radar():
 @app.route('/')
 def home():
     return HTML_PAGE
+
+
+
+# ════════ v7.23：🧭 姍氏分時雷達（唯讀 GET /api/shan-intraday）════════
+# 把姍的分時看盤法量化：大週期定位（30分240T、60分60T/120T/240T 斜率、60分22T 布林中軌、日線5T 乖離）、
+# 5分K 實戰雷達（5分60T/120T/240T、120撞240、黃金切割 0.382/0.5/0.618 與 5分240T 重疊、爆量承接針）、
+# 四週期 22T 布林＋9KD（鈍化／背離）、「站穩＝收K後不再跌破」、區間盤／趨勢盤、夜盤參考標註、一句話結論與點位階梯。
+# 資料：期貨近全（小台 MTX／微台 TMF／0050期 NYF）＝期交所每日逐筆檔（背景執行緒逐檔串流處理成 5 分K，處理完立刻釋放）
+#       ＋ mis.taifex.com.tw 當日 1 分K 即時疊加；現貨（加權、0050、自訂台股／ETF）＝Yahoo Finance 分時（快取 3 分鐘）。
+# 純資訊面板：不改任何既有交易邏輯、訊號與其他分頁。
+import io as _sh_io
+import os as _sh_os
+import csv as _sh_csv
+import gzip as _sh_gzip
+import zipfile as _sh_zip
+import tempfile as _sh_tmp
+import datetime as _sh_dt
+import threading as _sh_threading
+
+_SH_TZ = _sh_dt.timezone(_sh_dt.timedelta(hours=8))
+_SH_UA = {'User-Agent': 'Mozilla/5.0'}
+_SH_FUT = {'MTX': '小台近全', 'TMF': '微台近全', 'NYF': '0050期近全'}
+_SH_SPOT = {'TWII': ('^TWII', '加權指數（日盤）'), '0050': ('0050.TW', '元大台灣50（日盤）')}
+_SH_MIS_PREFIX = {'MTX': 'MXF', 'TMF': 'TMF', 'NYF': 'NYF'}
+_SH_KEEP_5M = 4200          # 5 分K 保留根數（60分240T 約需 240×12 根 5 分K；多留供帶寬比較與黃金切割）
+_SH_HIST_DAYS = 62         # 期交所逐筆檔回看日曆天數
+_SH_SPOT_TTL = 180
+_SH_FUT_TTL = 45
+
+def _sh_now():
+    return _sh_dt.datetime.now(_SH_TZ).replace(tzinfo=None)
+
+def _sh_num(x, p=2):
+    try:
+        if x is None:
+            return None
+        f = float(x)
+        if _math.isnan(f) or _math.isinf(f):
+            return None
+        return round(f, p)
+    except Exception:
+        return None
+
+# ───── 指標 ─────
+def _sh_sma_last(c, n, back=0):
+    end = len(c) - back
+    if n <= 0 or end < n:
+        return None
+    return sum(c[end - n:end]) / n
+
+def _sh_slope(c, n, look=3):
+    a = _sh_sma_last(c, n, 0)
+    b = _sh_sma_last(c, n, look)
+    if a is None or b is None or b == 0:
+        return None, None
+    pct = (a - b) / abs(b) * 100
+    return ('上揚' if pct > 0.02 else '下彎' if pct < -0.02 else '走平'), round(pct, 3)
+
+def _sh_bb(c, n=22, k=2):
+    if len(c) < n:
+        return None
+    w = c[-n:]
+    m = sum(w) / n
+    sd = (sum((x - m) ** 2 for x in w) / n) ** 0.5
+    return m + k * sd, m, m - k * sd
+
+def _sh_bb_series_bw(c, n=22):
+    out = []
+    for end in range(n, len(c) + 1):
+        w = c[end - n:end]
+        m = sum(w) / n
+        sd = (sum((x - m) ** 2 for x in w) / n) ** 0.5
+        out.append((4 * sd / m * 100) if m else 0.0)
+    return out
+
+def _sh_kd(bars, n=9):
+    K = []
+    D = []
+    k = 50.0
+    d = 50.0
+    for i in range(len(bars)):
+        w = bars[max(0, i - n + 1):i + 1]
+        ll = min(b['l'] for b in w)
+        hh = max(b['h'] for b in w)
+        if i >= n - 1 and hh > ll:
+            rsv = (bars[i]['c'] - ll) / (hh - ll) * 100
+            k = k * 2 / 3 + rsv / 3
+            d = d * 2 / 3 + k / 3
+        K.append(k)
+        D.append(d)
+    return K, D
+
+def _sh_kd_state(K, D):
+    if len(K) < 3:
+        return '資料不足'
+    k = K[-1]
+    st = []
+    if k >= 80:
+        st.append('高檔鈍化' if all(x >= 80 for x in K[-3:]) else '高檔')
+    elif k <= 20:
+        st.append('低檔鈍化' if all(x <= 20 for x in K[-3:]) else '低檔')
+    else:
+        st.append('中性')
+    if K[-1] > D[-1] and K[-2] <= D[-2]:
+        st.append('剛黃金交叉')
+    elif K[-1] < D[-1] and K[-2] >= D[-2]:
+        st.append('剛死亡交叉')
+    st.append('K>D' if k > D[-1] else 'K<D')
+    return '・'.join(st)
+
+def _sh_divergence(bars, K, lb=30):
+    if len(bars) < lb:
+        lb = len(bars)
+    if lb < 10:
+        return '無'
+    w = bars[-lb:]
+    kw = K[-lb:]
+    half = lb // 2
+    lo = [b['l'] for b in w]
+    hi = [b['h'] for b in w]
+    i1l = min(range(half), key=lambda i: lo[i])
+    i2l = half + min(range(lb - half), key=lambda i: lo[half + i])
+    i1h = max(range(half), key=lambda i: hi[i])
+    i2h = half + max(range(lb - half), key=lambda i: hi[half + i])
+    out = []
+    if lo[i2l] < lo[i1l] and kw[i2l] > kw[i1l] + 2:
+        out.append('底背離')
+    if hi[i2h] > hi[i1h] and kw[i2h] < kw[i1h] - 2:
+        out.append('頂背離')
+    return '・'.join(out) or '無'
+
+def _sh_cross_120_240(c):
+    if len(c) < 244:
+        return {'state': '資料不足', 'text': '5分K 不足 240 根'}
+    a = _sh_sma_last(c, 120)
+    b = _sh_sma_last(c, 240)
+    a3 = _sh_sma_last(c, 120, 3)
+    b3 = _sh_sma_last(c, 240, 3)
+    gap = a - b
+    gap3 = a3 - b3
+    rising = a > a3
+    narrowing = abs(gap) < abs(gap3)
+    # 最近一次交叉
+    last_cross = None
+    prev_sign = None
+    closes_a = []
+    n = len(c)
+    start = max(240, n - 120)
+    for end in range(start, n + 1):
+        ma120 = sum(c[end - 120:end]) / 120
+        ma240 = sum(c[end - 240:end]) / 240
+        s = 1 if ma120 > ma240 else -1
+        if prev_sign is not None and s != prev_sign:
+            last_cross = (n - end, '黃金交叉（120 上穿 240）' if s > 0 else '死亡交叉（120 下穿 240）')
+        prev_sign = s
+    if gap > 0:
+        state = '120在240上'
+        if last_cross and last_cross[0] <= 6 and '黃金' in last_cross[1]:
+            text = '120T 已向上撞過 240T（近 %d 根黃金交叉）' % last_cross[0]
+        else:
+            text = '120T 在 240T 之上' + ('，持續向上' if rising else '，動能轉弱')
+    else:
+        state = '120在240下'
+        if rising and narrowing:
+            text = '120T 翻揚、向上靠攏 240T（等撞上去再觀察）'
+        elif rising:
+            text = '120T 翻揚，但尚未向 240T 靠攏'
+        else:
+            text = '120T 仍在 240T 下方且未翻揚'
+    return {'state': state, 'ma120': a, 'ma240': b, 'gap': gap, 'gap_pct': gap / b * 100 if b else None,
+            'ma120_rising': rising, 'narrowing': narrowing, 'text': text,
+            'last_cross': (last_cross[1] + '，%d 根前' % last_cross[0]) if last_cross else None}
+
+def _sh_zigzag(bars, pct):
+    if len(bars) < 3:
+        return []
+    piv = []
+    trend = 0
+    hi_i = 0
+    lo_i = 0
+    hi = bars[0]['h']
+    lo = bars[0]['l']
+    for i in range(1, len(bars)):
+        h = bars[i]['h']
+        l = bars[i]['l']
+        if trend >= 0 and h > hi:
+            hi = h
+            hi_i = i
+        if trend <= 0 and l < lo:
+            lo = l
+            lo_i = i
+        if trend >= 0 and l < hi * (1 - pct / 100):
+            piv.append((hi_i, 'H', hi))
+            trend = -1
+            lo = l
+            lo_i = i
+        elif trend <= 0 and h > lo * (1 + pct / 100):
+            piv.append((lo_i, 'L', lo))
+            trend = 1
+            hi = h
+            hi_i = i
+    if trend >= 0:
+        piv.append((hi_i, 'H', hi))
+    else:
+        piv.append((lo_i, 'L', lo))
+    return piv
+
+def _sh_fib(bars, price):
+    """近波段黃金切割：優先用 60 分K 轉折（≥1.5%），不足則退回 5 分K；切割值一律由低點往上量（與姍圖一致）"""
+    return None  # placeholder replaced below
+
+def _sh_absorption(b5, supports, p):
+    if len(b5) < 12:
+        return []
+    vols = [b['v'] for b in b5]
+    if sum(vols[-60:]) <= 0:
+        return [{'note': '此標的分時無成交量資料，無法判斷爆量承接'}]
+    out = []
+    for i in range(max(10, len(b5) - 12), len(b5)):
+        b = b5[i]
+        rng = b['h'] - b['l']
+        if rng <= 0:
+            continue
+        v5 = sum(vols[i - 5:i]) / 5
+        v10 = sum(vols[i - 10:i]) / 10
+        x5 = b['v'] / v5 if v5 > 0 else 0
+        x10 = b['v'] / v10 if v10 > 0 else 0
+        lower = min(b['o'], b['c']) - b['l']
+        upper = b['h'] - max(b['o'], b['c'])
+        body = abs(b['c'] - b['o'])
+        burst = x5 >= 2.0 or x10 >= 2.0
+        tag = ''
+        if burst and lower >= 0.5 * rng and lower >= body:
+            tag = '爆量長下影（承接候選）'
+        elif burst and upper >= 0.5 * rng and upper >= body:
+            tag = '爆量長上影（賣壓候選）'
+        elif burst:
+            tag = '爆量'
+        if not tag:
+            continue
+        near = [nm for nm, lv in supports if lv and abs(b['l'] - lv) / lv <= 0.004]
+        out.append({'t': b['t'].strftime('%m-%d %H:%M'), 'o': _sh_num(b['o'], p), 'h': _sh_num(b['h'], p),
+                    'l': _sh_num(b['l'], p), 'c': _sh_num(b['c'], p), 'vol': _sh_num(b['v'], 0),
+                    'x5T': _sh_num(x5, 2), 'x10T': _sh_num(x10, 2), 'lower_wick_pct': _sh_num(lower / rng * 100, 0),
+                    'upper_wick_pct': _sh_num(upper / rng * 100, 0), 'tag': tag,
+                    'near_support': near})
+    return out
+
+# ───── K 棒聚合 ─────
+def _sh_bucket(b, minutes):
+    anchor = b['anchor']
+    el = (b['t'] - anchor).total_seconds() / 60.0
+    k = int(el // minutes)
+    return b['sid'], anchor + _sh_dt.timedelta(minutes=k * minutes)
+
+def _sh_resample(b5, minutes):
+    if minutes == 5:
+        return [dict(b) for b in b5]
+    out = []
+    cur_key = None
+    for b in b5:
+        key = _sh_bucket(b, minutes)
+        if key != cur_key:
+            out.append({'t': key[1], 'o': b['o'], 'h': b['h'], 'l': b['l'], 'c': b['c'], 'v': b['v'],
+                        'sid': b['sid'], 'anchor': b['anchor'], 'night': b['night'], 'td': b.get('td')})
+            cur_key = key
+        else:
+            x = out[-1]
+            x['h'] = max(x['h'], b['h'])
+            x['l'] = min(x['l'], b['l'])
+            x['c'] = b['c']
+            x['v'] += b['v']
+    return out
+
+def _sh_daily_from_5m(b5):
+    days = {}
+    order = []
+    for b in b5:
+        td = b.get('td')
+        if td is None:
+            continue
+        if td not in days:
+            days[td] = {'t': td, 'o': b['o'], 'h': b['h'], 'l': b['l'], 'c': b['c'], 'v': b['v']}
+            order.append(td)
+        else:
+            x = days[td]
+            x['h'] = max(x['h'], b['h'])
+            x['l'] = min(x['l'], b['l'])
+            x['c'] = b['c']
+            x['v'] += b['v']
+    return [days[k] for k in order]
+
+# ───── 期貨：期交所逐筆檔 → 近全 5 分K ─────
+def _sh_sess_info(d, t, prod):
+    ti = int(t)
+    day = _sh_dt.datetime.strptime(d, '%Y%m%d')
+    if 84500 <= ti <= 134600:
+        return d + 'D', day + _sh_dt.timedelta(hours=8, minutes=45), False
+    nh = 17 if prod == 'NYF' else 15
+    if ti >= 143000:
+        return d + 'N', day + _sh_dt.timedelta(hours=nh), True
+    if ti <= 50059:
+        prev = day - _sh_dt.timedelta(days=1)
+        return prev.strftime('%Y%m%d') + 'N', prev + _sh_dt.timedelta(hours=nh), True
+    return None
+
+def _sh_night_end(st):
+    """夜盤結束＝夜盤開始日的隔天 05:00（指數類 15:00 起、0050期 17:00 起皆同）"""
+    return (st + _sh_dt.timedelta(days=1)).replace(hour=5, minute=0, second=0, microsecond=0)
+
+def _sh_parse_zip_bytes(content, acc):
+    z = _sh_zip.ZipFile(_sh_io.BytesIO(content))
+    names = [n for n in z.namelist() if n.lower().endswith('.csv')] or z.namelist()
+    with z.open(names[0]) as f:
+        first = True
+        for raw in f:
+            if first:
+                first = False
+                continue
+            parts = raw.split(b',')
+            if len(parts) < 6:
+                continue
+            p = parts[1].strip().decode('ascii', 'ignore')
+            if p not in _SH_FUT:
+                continue
+            m = parts[2].strip()
+            if len(m) != 6 or not m.isdigit():
+                continue
+            m = m.decode()
+            try:
+                px = float(parts[4])
+                q = float(parts[5])
+                t = parts[3].strip().decode().zfill(6)
+                d = parts[0].strip().decode()
+            except Exception:
+                continue
+            si = _sh_sess_info(d, t, p)
+            if si is None:
+                continue
+            sid, st, night = si
+            try:
+                ts = _sh_dt.datetime.strptime(d + t, '%Y%m%d%H%M%S')
+            except Exception:
+                continue
+            el = (ts - st).total_seconds() / 60.0
+            if el < 0:
+                el = 0
+            bs = st + _sh_dt.timedelta(minutes=5 * int(el // 5))
+            # 收盤集合競價（日盤 13:45、夜盤 05:00）併入最後一根 5 分K
+            if night and bs >= _sh_night_end(st):
+                bs = _sh_night_end(st) - _sh_dt.timedelta(minutes=5)
+            if (not night) and bs >= st + _sh_dt.timedelta(hours=5):
+                bs = st + _sh_dt.timedelta(hours=5) - _sh_dt.timedelta(minutes=5)
+            A = acc[p]
+            key = (sid, m)
+            A['vol'][key] = A['vol'].get(key, 0.0) + q
+            bars = A['bars'].setdefault(key, {})
+            x = bars.get(bs)
+            if x is None:
+                bars[bs] = [px, px, px, px, q, ts, ts]
+            else:
+                if ts < x[5]:
+                    x[0] = px
+                    x[5] = ts
+                if ts >= x[6]:
+                    x[3] = px
+                    x[6] = ts
+                if px > x[1]:
+                    x[1] = px
+                if px < x[2]:
+                    x[2] = px
+                x[4] += q
+            A['anchor'][sid] = st
+            A['night'][sid] = night
+
+def _sh_third_wed(y, m):
+    d = _sh_dt.date(y, m, 1)
+    first_wed = 1 + (2 - d.weekday()) % 7
+    return _sh_dt.date(y, m, first_wed + 14)
+
+def _sh_next_month(cm):
+    y = int(cm[:4])
+    m = int(cm[4:])
+    m += 1
+    if m > 12:
+        y += 1
+        m = 1
+    return '%04d%02d' % (y, m)
+
+def _sh_contract_after(cm, sid):
+    """若 session sid 已在合約 cm 最後交易日之後，換到下個月"""
+    d = _sh_dt.datetime.strptime(sid[:8], '%Y%m%d').date()
+    while True:
+        exp = _sh_third_wed(int(cm[:4]), int(cm[4:]))
+        if sid.endswith('N'):
+            if d >= exp:
+                cm = _sh_next_month(cm)
+                continue
+        else:
+            if d > exp:
+                cm = _sh_next_month(cm)
+                continue
+        return cm
+
+def _sh_continuous(p, A):
+    sids = sorted(set(k[0] for k in A['vol']))
+    cur = None
+    out = []
+    rolls = []
+    for sid in sids:
+        cand = {m: v for (s, m), v in A['vol'].items() if s == sid}
+        if not cand:
+            continue
+        best = max(cand, key=lambda m: cand[m])
+        if cur is None or best > cur:
+            cur = best
+        use = cur if (sid, cur) in A['bars'] else best
+        bars = A['bars'].get((sid, use), {})
+        for bs in sorted(bars):
+            x = bars[bs]
+            out.append({'t': bs, 'o': x[0], 'h': x[1], 'l': x[2], 'c': x[3], 'v': x[4] / 2.0,
+                        'sid': sid, 'anchor': A['anchor'][sid], 'night': A['night'][sid], 'month': use})
+    # 回補轉倉價差（讓轉倉前後連續，與看盤軟體近月連續相同做法：前一段加上「新約開盤－舊約收盤」）
+    segs = []
+    for b in out:
+        if not segs or segs[-1][0] != b['month']:
+            segs.append([b['month'], len(segs)])
+    # 逐段由後往前累加
+    idx_change = [i for i in range(1, len(out)) if out[i]['month'] != out[i - 1]['month']]
+    adj = [0.0] * len(out)
+    cum = 0.0
+    nxt = len(out)
+    for i in reversed(idx_change):
+        gap = out[i]['o'] - out[i - 1]['c']
+        cum += gap
+        for j in range(i):
+            pass
+        rolls.append({'at': out[i]['t'].strftime('%Y-%m-%d %H:%M'), 'from': out[i - 1]['month'], 'to': out[i]['month'], 'gap': round(gap, 2)})
+    # 重新計算：對每個 bar，加上其後所有轉倉 gap
+    if idx_change:
+        for i in idx_change:
+            gap = out[i]['o'] - out[i - 1]['c']
+            for j in range(i):
+                adj[j] += gap
+    for j, b in enumerate(out):
+        if adj[j]:
+            b['o'] += adj[j]
+            b['h'] += adj[j]
+            b['l'] += adj[j]
+            b['c'] += adj[j]
+    return out, rolls
+
+def _sh_assign_trading_days(bars):
+    """期貨交易日：夜盤屬於下一個日盤交易日"""
+    day_dates = sorted(set(b['sid'][:8] for b in bars if b['sid'].endswith('D')))
+    for b in bars:
+        d = b['sid'][:8]
+        if b['sid'].endswith('D'):
+            b['td'] = d
+        else:
+            nxt = [x for x in day_dates if x > d]
+            if nxt:
+                b['td'] = nxt[0]
+            else:
+                dd = _sh_dt.datetime.strptime(d, '%Y%m%d').date() + _sh_dt.timedelta(days=1)
+                while dd.weekday() >= 5:
+                    dd += _sh_dt.timedelta(days=1)
+                b['td'] = dd.strftime('%Y%m%d')
+
+_SH_HIST_LOCK = _sh_threading.Lock()
+_SH_HIST = {'state': 'idle', 'stage': '', 'done': 0, 'total': 0, 'error': '', 't0': 0.0, 'built_at': 0.0,
+            'last_file': '', 'data': {}, 'rolls': {}, 'files': []}
+_SH_DIR = _sh_os.path.join(_sh_tmp.gettempdir(), 'shan_intraday_v723')
+
+def _sh_daily_file_dates():
+    today = _sh_now().date()
+    ds = []
+    for i in range(_SH_HIST_DAYS, -1, -1):
+        d = today - _sh_dt.timedelta(days=i)
+        if d.weekday() < 5:
+            ds.append(d)
+    return ds
+
+def _sh_fetch_zip(d):
+    url = 'https://www.taifex.com.tw/file/taifex/Dailydownload/Dailydownload/Daily_%s.zip' % d.strftime('%Y_%m_%d')
+    for attempt in range(2):
+        try:
+            r = http_requests.get(url, headers=_SH_UA, timeout=40)
+            if r.status_code == 200 and r.content[:2] == b'PK':
+                return r.content
+            if r.status_code == 404:
+                return None
+        except Exception:
+            pass
+        time.sleep(1)
+    return None
+
+def _sh_latest_available_file():
+    """找最近一個已公布的逐筆檔日期（最多往回找 6 個平日）"""
+    today = _sh_now().date()
+    tried = 0
+    d = today
+    while tried < 7:
+        if d.weekday() < 5:
+            tried += 1
+            url = 'https://www.taifex.com.tw/file/taifex/Dailydownload/Dailydownload/Daily_%s.zip' % d.strftime('%Y_%m_%d')
+            try:
+                r = http_requests.head(url, headers=_SH_UA, timeout=15)
+                if r.status_code == 200 and 'zip' in (r.headers.get('content-type', '') + 'zip'):
+                    cl = int(r.headers.get('content-length') or 0)
+                    if cl == 0 or cl > 10000:
+                        return d.strftime('%Y_%m_%d')
+            except Exception:
+                return ''
+        d -= _sh_dt.timedelta(days=1)
+    return ''
+
+def _sh_save_hist():
+    try:
+        _sh_os.makedirs(_SH_DIR, exist_ok=True)
+        obj = {'built_at': _SH_HIST['built_at'], 'last_file': _SH_HIST['last_file'], 'rolls': _SH_HIST['rolls'],
+               'data': {p: [[b['t'].isoformat(), b['o'], b['h'], b['l'], b['c'], b['v'], b['sid'], b['anchor'].isoformat(), b['night'], b['month'], b.get('td')]
+                            for b in bars] for p, bars in _SH_HIST['data'].items()}}
+        tmp = _sh_os.path.join(_SH_DIR, 'hist.json.gz.tmp')
+        with _sh_gzip.open(tmp, 'wt', encoding='utf-8') as f:
+            _json.dump(obj, f)
+        _sh_os.replace(tmp, _sh_os.path.join(_SH_DIR, 'hist.json.gz'))
+    except Exception:
+        pass
+
+def _sh_load_hist():
+    try:
+        fp = _sh_os.path.join(_SH_DIR, 'hist.json.gz')
+        if not _sh_os.path.exists(fp):
+            return False
+        with _sh_gzip.open(fp, 'rt', encoding='utf-8') as f:
+            obj = _json.load(f)
+        data = {}
+        for p, rows in (obj.get('data') or {}).items():
+            data[p] = [{'t': _sh_dt.datetime.fromisoformat(r[0]), 'o': r[1], 'h': r[2], 'l': r[3], 'c': r[4], 'v': r[5],
+                        'sid': r[6], 'anchor': _sh_dt.datetime.fromisoformat(r[7]), 'night': r[8], 'month': r[9], 'td': r[10]} for r in rows]
+        if not data:
+            return False
+        with _SH_HIST_LOCK:
+            _SH_HIST['data'] = data
+            _SH_HIST['rolls'] = obj.get('rolls') or {}
+            _SH_HIST['built_at'] = obj.get('built_at') or 0
+            _SH_HIST['last_file'] = obj.get('last_file') or ''
+            _SH_HIST['state'] = 'ready'
+        return True
+    except Exception:
+        return False
+
+def _sh_build_hist_job():
+    try:
+        dates = _sh_daily_file_dates()
+        acc = {p: {'vol': {}, 'bars': {}, 'anchor': {}, 'night': {}} for p in _SH_FUT}
+        with _SH_HIST_LOCK:
+            _SH_HIST['total'] = len(dates)
+            _SH_HIST['done'] = 0
+        got = []
+        for i, d in enumerate(dates):
+            with _SH_HIST_LOCK:
+                _SH_HIST['stage'] = '下載期交所逐筆檔 %s（%d/%d）' % (d.strftime('%m/%d'), i + 1, len(dates))
+            content = _sh_fetch_zip(d)
+            if content:
+                _sh_parse_zip_bytes(content, acc)
+                got.append(d.strftime('%Y_%m_%d'))
+            del content
+            # 控制記憶體：只保留最近的 sessions
+            for p in _SH_FUT:
+                A = acc[p]
+                sids = sorted(set(k[0] for k in A['vol']))
+                if len(sids) > 48:
+                    drop = set(sids[:-48])
+                    for k in [k for k in A['vol'] if k[0] in drop]:
+                        A['vol'].pop(k, None)
+                        A['bars'].pop(k, None)
+            with _SH_HIST_LOCK:
+                _SH_HIST['done'] = i + 1
+        if not got:
+            raise RuntimeError('無法下載期交所逐筆檔')
+        with _SH_HIST_LOCK:
+            _SH_HIST['stage'] = '組合近月連續 5 分K…'
+        data = {}
+        rolls = {}
+        for p in _SH_FUT:
+            bars, rl = _sh_continuous(p, acc[p])
+            _sh_assign_trading_days(bars)
+            data[p] = bars[-_SH_KEEP_5M:]
+            rolls[p] = rl
+        del acc
+        with _SH_HIST_LOCK:
+            _SH_HIST['data'] = data
+            _SH_HIST['rolls'] = rolls
+            _SH_HIST['built_at'] = time.time()
+            _SH_HIST['last_file'] = got[-1]
+            _SH_HIST['files'] = got
+            _SH_HIST['state'] = 'ready'
+            _SH_HIST['stage'] = '完成'
+        _sh_save_hist()
+    except Exception as ex:
+        with _SH_HIST_LOCK:
+            if _SH_HIST['data']:
+                _SH_HIST['state'] = 'ready'
+                _SH_HIST['error'] = '更新失敗，沿用前次資料：' + str(ex)
+            else:
+                _SH_HIST['state'] = 'error'
+                _SH_HIST['error'] = str(ex)
+
+def _sh_ensure_hist(refresh=False):
+    with _SH_HIST_LOCK:
+        if _SH_HIST['state'] == 'running':
+            return 'running'
+        have = bool(_SH_HIST['data'])
+    if not have:
+        _sh_load_hist()
+        with _SH_HIST_LOCK:
+            have = bool(_SH_HIST['data'])
+    need = not have or refresh
+    if have and not refresh:
+        with _SH_HIST_LOCK:
+            age = time.time() - (_SH_HIST['built_at'] or 0)
+            last = _SH_HIST['last_file']
+        if age > 1800:
+            latest = _sh_latest_available_file()
+            if latest and latest > last:
+                need = True
+            else:
+                with _SH_HIST_LOCK:
+                    _SH_HIST['built_at'] = time.time() - 600  # 避免每次都 HEAD
+    if not need:
+        return 'ready'
+    with _SH_HIST_LOCK:
+        if _SH_HIST['state'] == 'running':
+            return 'running'
+        _SH_HIST['state'] = 'running'
+        _SH_HIST['stage'] = '準備下載期交所逐筆檔…'
+        _SH_HIST['done'] = 0
+        _SH_HIST['t0'] = time.time()
+        if not have:
+            _SH_HIST['error'] = ''
+    _sh_threading.Thread(target=_sh_build_hist_job, daemon=True).start()
+    return 'running' if not have else 'ready'
+
+# ───── 期貨：盤中即時 1 分K 疊加 ─────
+def _sh_mis_1m(sym):
+    for attempt in range(7):
+        try:
+            # mis.taifex 偶發回 520，交替使用不同 User-Agent 重試
+            ua = 'Mozilla/5.0' if attempt % 2 == 0 else 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+            r = http_requests.post('https://mis.taifex.com.tw/futures/api/getChartData1M', json={'SymbolID': sym},
+                                   headers={'User-Agent': ua, 'Content-Type': 'application/json'}, timeout=15)
+            if r.status_code == 200:
+                j = r.json()
+                d = j.get('RtData') or {}
+                return d
+        except Exception:
+            pass
+        time.sleep(0.8 + attempt * 0.6)
+    return None
+
+def _sh_month_code(cm):
+    return 'ABCDEFGHIJKL'[int(cm[4:]) - 1] + cm[3]
+
+def _sh_live_sessions(prod, cm):
+    pre = _SH_MIS_PREFIX[prod]
+    code = _sh_month_code(cm)
+    out = []
+    for suf, night in (('M', True), ('F', False)):
+        d = _sh_mis_1m('%s%s-%s' % (pre, code, suf))
+        if not d:
+            continue
+        ticks = d.get('Ticks') or []
+        q = d.get('Quote') or {}
+        cdate = str(q.get('CDate') or '')
+        if len(cdate) != 8 or not ticks:
+            continue
+        out.append((cdate, night, ticks, q))
+    return out
+
+def _sh_live_to_5m(prod, sessions):
+    res = []
+    for cdate, night, ticks, q in sessions:
+        anchor_sid = cdate + ('N' if night else 'D')
+        si = _sh_sess_info(cdate, '150000' if night else '090000', prod)
+        if si is None:
+            continue
+        _, st, _ = si
+        sess_end = _sh_night_end(st) if night else st + _sh_dt.timedelta(hours=5)
+        bars = {}
+        order = []
+        base = _sh_dt.datetime.strptime(cdate, '%Y%m%d')
+        for row in ticks:
+            try:
+                t = str(row[0]).zfill(6)
+                o, h, l, c, v = [float(x) for x in row[1:6]]
+            except Exception:
+                continue
+            # 1 分K 時間戳為該分鐘結束時間
+            end = base + _sh_dt.timedelta(hours=int(t[:2]), minutes=int(t[2:4]), seconds=int(t[4:6]))
+            if night and int(t[:2]) < 8:
+                end += _sh_dt.timedelta(days=1)
+            ts = end - _sh_dt.timedelta(minutes=1)
+            if ts < st:
+                ts = st
+            el = (ts - st).total_seconds() / 60.0
+            bs = st + _sh_dt.timedelta(minutes=5 * int(el // 5))
+            if bs >= sess_end:
+                bs = sess_end - _sh_dt.timedelta(minutes=5)
+            if bs not in bars:
+                bars[bs] = {'t': bs, 'o': o, 'h': h, 'l': l, 'c': c, 'v': v, 'sid': anchor_sid, 'anchor': st, 'night': night, 'month': None}
+                order.append(bs)
+            else:
+                x = bars[bs]
+                x['h'] = max(x['h'], h)
+                x['l'] = min(x['l'], l)
+                x['c'] = c
+                x['v'] += v
+        res.append((anchor_sid, [bars[k] for k in sorted(order)], q))
+    return res
+
+def _sh_futures_bars(prod):
+    with _SH_HIST_LOCK:
+        hist = [dict(b) for b in (_SH_HIST['data'].get(prod) or [])]
+        rolls = list(_SH_HIST['rolls'].get(prod) or [])
+        last_file = _SH_HIST['last_file']
+    if not hist:
+        return [], {}, rolls
+    cm = hist[-1]['month']
+    live = _sh_live_sessions(prod, cm)
+    live5 = _sh_live_to_5m(prod, live)
+    notes = {'live_sessions': [], 'contract': cm, 'live_missing': [s for s in ('M', 'F') if not any((x[1] == (s == 'M')) for x in live)]}
+    last_hist_sid = hist[-1]['sid']
+    for sid, bars, q in sorted(live5, key=lambda x: (x[0][:8], 0 if x[0].endswith('D') else 1)):
+        if not bars:
+            continue
+        # 只疊加歷史尚未包含、或歷史該 session 不完整的資料
+        if sid < last_hist_sid:
+            continue
+        if sid == last_hist_sid:
+            hb = [b for b in hist if b['sid'] == sid]
+            if len(bars) <= len(hb):
+                continue
+        # 轉倉：即時資料屬於新合約時，與歷史最後一根比較不需調整（同一合約）
+        hist = [b for b in hist if b['sid'] != sid] + bars
+        notes['live_sessions'].append(sid)
+    hist.sort(key=lambda b: b['t'])
+    _sh_assign_trading_days(hist)
+    notes['last_file'] = last_file
+    notes['quote'] = None
+    if live5:
+        q = live5[-1][2]
+    return hist[-_SH_KEEP_5M:], notes, rolls
+
+# ───── 現貨：Yahoo 分時 ─────
+_SH_SPOT_CACHE = {}
+_SH_SPOT_LOCK = _sh_threading.Lock()
+_SH_SUFFIX = {}
+
+def _sh_yahoo(sym, iv, rg):
+    r = http_requests.get('https://query1.finance.yahoo.com/v8/finance/chart/' + http_requests.utils.quote(sym),
+                          params={'interval': iv, 'range': rg}, headers=_SH_UA, timeout=20)
+    if r.status_code != 200:
+        return None, None
+    j = r.json()
+    res = (j.get('chart') or {}).get('result')
+    if not res:
+        return None, None
+    res = res[0]
+    ts = res.get('timestamp') or []
+    q = (res.get('indicators') or {}).get('quote') or [{}]
+    q = q[0]
+    out = []
+    for i, t in enumerate(ts):
+        try:
+            c = q['close'][i]
+            if c is None:
+                continue
+            tt = _sh_dt.datetime.fromtimestamp(t, _SH_TZ).replace(tzinfo=None)
+            o = q['open'][i] if q['open'][i] is not None else c
+            h = q['high'][i] if q['high'][i] is not None else c
+            l = q['low'][i] if q['low'][i] is not None else c
+            v = q['volume'][i] or 0
+            out.append({'t': tt, 'o': float(o), 'h': float(h), 'l': float(l), 'c': float(c), 'v': float(v)})
+        except Exception:
+            continue
+    return out, res.get('meta') or {}
+
+def _sh_resolve_spot(code):
+    if code in _SH_SPOT:
+        return _SH_SPOT[code][0], _SH_SPOT[code][1]
+    if code in _SH_SUFFIX:
+        return _SH_SUFFIX[code]
+    for suf in ('.TW', '.TWO'):
+        bars, meta = _sh_yahoo(code + suf, '1d', '5d')
+        if bars:
+            nm = (meta or {}).get('longName') or (meta or {}).get('shortName') or code
+            _SH_SUFFIX[code] = (code + suf, nm)
+            return _SH_SUFFIX[code]
+    return None, None
+
+def _sh_spot_bars(ysym):
+    b5, meta = _sh_yahoo(ysym, '5m', '60d')
+    if not b5:
+        return None
+    b5 = [b for b in b5 if not (b['t'].hour == 13 and b['t'].minute >= 30)]
+    for b in b5:
+        d = b['t'].strftime('%Y%m%d')
+        b['sid'] = d + 'D'
+        b['anchor'] = b['t'].replace(hour=9, minute=0, second=0, microsecond=0)
+        b['night'] = False
+        b['td'] = d
+    tf = {}
+    for m, iv in ((15, '15m'), (30, '30m'), (60, '60m')):
+        bars, _ = _sh_yahoo(ysym, iv, '60d')
+        if bars:
+            bars = [b for b in bars if not (b['t'].hour == 13 and b['t'].minute >= 30)]
+            for b in bars:
+                d = b['t'].strftime('%Y%m%d')
+                b['sid'] = d + 'D'
+                b['anchor'] = b['t'].replace(hour=9, minute=0, second=0, microsecond=0)
+                b['night'] = False
+                b['td'] = d
+            tf[m] = bars
+        else:
+            tf[m] = _sh_resample(b5, m)
+    dd, _ = _sh_yahoo(ysym, '1d', '1y')
+    daily = []
+    for b in dd or []:
+        daily.append({'t': b['t'].strftime('%Y%m%d'), 'o': b['o'], 'h': b['h'], 'l': b['l'], 'c': b['c'], 'v': b['v']})
+    # 日線若尚未含今天（盤中），用分時補上
+    if b5:
+        last_d = b5[-1]['td']
+        if not daily or daily[-1]['t'] < last_d:
+            daily += [x for x in _sh_daily_from_5m(b5) if x['t'] == last_d]
+        elif daily and daily[-1]['t'] == last_d:
+            pass
+    return {'b5': b5, 'tf': tf, 'daily': daily, 'meta': meta}
+
+# ───── 綜合判讀 ─────
+def _sh_tf_block(bars, mas, p, label):
+    c = [b['c'] for b in bars]
+    o = {'label': label, 'bars': len(bars), 'last_bar': bars[-1]['t'].strftime('%m-%d %H:%M') if bars else None,
+         'close': _sh_num(c[-1], p) if c else None}
+    for n in mas:
+        v = _sh_sma_last(c, n)
+        if v is None:
+            o['ma%d' % n] = None
+            o['ma%d_slope' % n] = '不足%d根' % n
+        else:
+            sl, pct = _sh_slope(c, n)
+            o['ma%d' % n] = _sh_num(v, p)
+            o['ma%d_slope' % n] = sl
+            o['ma%d_slope_pct' % n] = pct
+            o['close_vs_ma%d' % n] = '上' if c[-1] > v else '下'
+    bbv = _sh_bb(c)
+    if bbv:
+        u, m, l = bbv
+        bw = _sh_bb_series_bw(c)
+        o['bb_up'] = _sh_num(u, p)
+        o['bb_mid'] = _sh_num(m, p)
+        o['bb_lo'] = _sh_num(l, p)
+        o['bb_mid_slope'] = _sh_slope(c, 22)[0]
+        o['bb_bw_pct'] = _sh_num(bw[-1], 2)
+        o['bb_bw_5ago_pct'] = _sh_num(bw[-6], 2) if len(bw) >= 6 else None
+        o['pctB'] = _sh_num((c[-1] - l) / (u - l) * 100, 0) if u > l else None
+        pb = o['pctB']
+        o['bb_pos'] = ('突破上軌外' if pb is not None and pb > 100 else '貼近上軌' if pb is not None and pb >= 80 else
+                       '跌破下軌外' if pb is not None and pb < 0 else '貼近下軌' if pb is not None and pb <= 20 else
+                       '中軌之上' if pb is not None and pb >= 50 else '中軌之下')
+    if len(bars) >= 9:
+        K, D = _sh_kd(bars)
+        o['K'] = _sh_num(K[-1], 1)
+        o['D'] = _sh_num(D[-1], 1)
+        o['kd_state'] = _sh_kd_state(K, D)
+        o['kd_div'] = _sh_divergence(bars, K)
+    return o
+
+def _sh_closed_bars(b5, minutes, now, is_fut):
+    """回傳已收完的 K 棒（最後一根若尚未走完則剔除）"""
+    if not b5:
+        return b5
+    last = b5[-1]
+    end = last['t'] + _sh_dt.timedelta(minutes=minutes)
+    if now < end + _sh_dt.timedelta(seconds=30):
+        return b5[:-1]
+    return b5
+
+def _sh_stand(closed, levels, p):
+    out = []
+    if len(closed) < 2:
+        return out
+    c1 = closed[-1]['c']
+    c0 = closed[-2]['c']
+    for nm, lv in levels:
+        if lv is None:
+            continue
+        if c1 > lv and c0 > lv:
+            s = '站穩其上（連兩根收K在上）'
+            k = 'hold_above'
+        elif c1 > lv and c0 <= lv:
+            s = '剛站上，待下一根收K確認不再跌破'
+            k = 'just_above'
+        elif c1 <= lv and c0 <= lv:
+            s = '在其下（連兩根收K在下）'
+            k = 'below'
+        else:
+            s = '剛跌破（前一根還在上）'
+            k = 'just_below'
+        out.append({'level': nm, 'price': _sh_num(lv, p), 'status': s, 'key': k,
+                    'last_closed': closed[-1]['t'].strftime('%m-%d %H:%M')})
+    return out
+
+def _sh_fib_calc(b60, b5, p):
+    src = None
+    piv = _sh_zigzag(b60[-160:], 1.5) if len(b60) >= 20 else []
+    tf = '60分K'
+    if len(piv) < 2:
+        piv = _sh_zigzag(b5[-600:], 0.8)
+        tf = '5分K'
+    if len(piv) < 2:
+        return None
+    a, b = piv[-2], piv[-1]
+    hi = max(a[2], b[2])
+    lo = min(a[2], b[2])
+    lv = {k: lo + (hi - lo) * x for k, x in (('0.382', 0.382), ('0.500', 0.5), ('0.618', 0.618))}
+    bars = b60[-160:] if tf == '60分K' else b5[-600:]
+    return {'timeframe': tf, 'swing_from': {'t': bars[a[0]]['t'].strftime('%m-%d %H:%M'), 'type': '高' if a[1] == 'H' else '低', 'price': _sh_num(a[2], p)},
+            'swing_to': {'t': bars[b[0]]['t'].strftime('%m-%d %H:%M'), 'type': '高' if b[1] == 'H' else '低', 'price': _sh_num(b[2], p)},
+            'direction': '低→高（上漲段回檔）' if b[1] == 'H' else '高→低（下跌段反彈）',
+            'high': _sh_num(hi, p), 'low': _sh_num(lo, p),
+            'levels': {k: _sh_num(v, p) for k, v in lv.items()}, '_lv': lv}
+
+def _sh_fmt(x, p):
+    if x is None:
+        return '—'
+    return ('{:,.%df}' % p).format(x)
+
+def _sh_analyze(symbol, name, b5, tf, daily, is_fut, meta_extra):
+    now = _sh_now()
+    last = b5[-1]
+    price = last['c']
+    p = 2 if price < 2000 else 0
+    b15 = tf.get(15) or _sh_resample(b5, 15)
+    b30 = tf.get(30) or _sh_resample(b5, 30)
+    b60 = tf.get(60) or _sh_resample(b5, 60)
+    c5 = [b['c'] for b in b5]
+    c30 = [b['c'] for b in b30]
+    c60 = [b['c'] for b in b60]
+    dc = [b['c'] for b in daily]
+
+    big = {}
+    v = _sh_sma_last(c30, 240)
+    big['m30_240'] = _sh_num(v, p)
+    big['m30_240_slope'] = _sh_slope(c30, 240)[0] if v is not None else '資料不足'
+    big['close_vs_m30_240'] = (None if v is None else ('上' if price > v else '下'))
+    for n in (60, 120, 240):
+        vv = _sh_sma_last(c60, n)
+        big['m60_%d' % n] = _sh_num(vv, p)
+        big['m60_%d_slope' % n] = _sh_slope(c60, n)[0] if vv is not None else '資料不足'
+        big['close_vs_m60_%d' % n] = None if vv is None else ('上' if price > vv else '下')
+    bb60 = _sh_bb(c60)
+    big['m60_bb_mid'] = _sh_num(bb60[1], p) if bb60 else None
+    big['m60_bb_mid_slope'] = _sh_slope(c60, 22)[0] if bb60 else None
+    d5 = sum(dc[-5:]) / 5 if len(dc) >= 5 else None
+    dclose = dc[-1] if dc else None
+    big['d_5'] = _sh_num(d5, p)
+    big['d_close'] = _sh_num(dclose, p)
+    big['d_5_bias_pct'] = _sh_num((dclose - d5) / d5 * 100, 2) if d5 and dclose else None
+    big['d_5_slope'] = _sh_slope(dc, 5)[0] if len(dc) >= 8 else None
+    big['d_date'] = daily[-1]['t'] if daily else None
+    bias = big['d_5_bias_pct']
+    big['d_5_note'] = ('' if bias is None else '正乖離過大，絕不追高' if bias >= 5 else '負乖離過大，不宜殺低' if bias <= -5 else '乖離正常')
+
+    m5 = {}
+    for n in (60, 120, 240):
+        vv = _sh_sma_last(c5, n)
+        m5['ma%d' % n] = _sh_num(vv, p)
+        m5['ma%d_slope' % n] = _sh_slope(c5, n)[0] if vv is not None else '資料不足'
+    cross = _sh_cross_120_240(c5)
+    for k in ('ma120', 'ma240', 'gap', 'gap_pct'):
+        if k in cross:
+            cross[k] = _sh_num(cross[k], p if k != 'gap_pct' else 3)
+    m5['cross_120_240'] = cross
+    fib = _sh_fib_calc(b60, b5, p)
+    ma240_5 = _sh_sma_last(c5, 240)
+    overlaps = []
+    if fib and ma240_5:
+        for k, lv in fib['_lv'].items():
+            if abs(lv - ma240_5) / ma240_5 <= 0.0015:
+                overlaps.append({'fib': k, 'fib_price': _sh_num(lv, p), 'ma240_5': _sh_num(ma240_5, p),
+                                 'zone': [_sh_num(min(lv, ma240_5), p), _sh_num(max(lv, ma240_5), p)]})
+        fib['overlap_with_5m240'] = overlaps
+        fib.pop('_lv', None)
+    m5['fib'] = fib
+    sup_candidates = [('30分240T', _sh_sma_last(c30, 240)), ('5分240T', ma240_5), ('5分120T', _sh_sma_last(c5, 120)),
+                      ('5分60T', _sh_sma_last(c5, 60)), ('60分240T', _sh_sma_last(c60, 240))]
+    absorb = _sh_absorption(b5, sup_candidates, p)
+    m5['absorption'] = absorb
+
+    tfs = {}
+    for m, bars in ((5, b5), (15, b15), (30, b30), (60, b60)):
+        tfs[str(m)] = _sh_tf_block(bars, (60, 120, 240) if m != 30 else (60, 240), p, '%d分K' % m)
+
+    # 盤型
+    bw = _sh_bb_series_bw(c60)
+    regime = {'type': '資料不足', 'reason': ''}
+    if len(bw) >= 30:
+        recent = bw[-60:] if len(bw) >= 60 else bw
+        srt = sorted(recent)
+        med = srt[len(srt) // 2]
+        cur = bw[-1]
+        sl60 = _sh_slope(c60, 60)[0]
+        expanding = len(bw) >= 6 and cur > bw[-6] * 1.15
+        if sl60 in ('上揚', '下彎') and (cur >= med or expanding):
+            regime = {'type': '趨勢盤', 'reason': '60分60T %s，且 60分 22T 帶寬 %.2f%%（近60根中位數 %.2f%%）%s' % (sl60, cur, med, '、正在擴張' if expanding else '')}
+        else:
+            regime = {'type': '區間盤', 'reason': '60分60T %s，60分 22T 帶寬 %.2f%%（近60根中位數 %.2f%%）%s' % (sl60, cur, med, '' if cur >= med else '、偏收斂')}
+    regime['show_regression'] = regime['type'] == '區間盤'
+    regime['regression_target'] = _sh_num(ma240_5, p) if regime['show_regression'] else None
+    regime['note'] = ('區間盤：漲多跌多最終會回找 5分240T（%s），可當回歸目標參考' % _sh_fmt(ma240_5, p)) if regime['show_regression'] else '趨勢盤：不套用「5分240T 回歸」逆勢思維，順勢為主'
+
+    night = bool(last.get('night'))
+    closed5 = _sh_closed_bars(b5, 5, now, is_fut)
+    stand_levels = [('5分240T', ma240_5), ('5分120T', _sh_sma_last(c5, 120)), ('5分60T', _sh_sma_last(c5, 60)),
+                    ('30分240T', _sh_sma_last(c30, 240)), ('60分240T 生命線', _sh_sma_last(c60, 240))]
+    if fib:
+        for k in ('0.382', '0.500', '0.618'):
+            stand_levels.append(('黃金切割 ' + k, fib['levels'].get(k)))
+    stand = _sh_stand(closed5, stand_levels, p)
+
+    # 點位階梯
+    lad = []
+    def add(v, label, kind):
+        if v is not None:
+            lad.append({'price': _sh_num(v, p), 'label': label, 'kind': kind})
+    add(big['m30_240'], '30分240T（大週期等待區）', 'big')
+    add(big['m60_240'], '60分240T 生命線', 'big')
+    add(big['m60_120'], '60分120T', 'big')
+    add(big['m60_60'], '60分60T', 'big')
+    add(big['m60_bb_mid'], '60分22T 布林中軌', 'big')
+    add(big['d_5'], '日線5T', 'daily')
+    add(m5['ma240'], '5分240T', 'm5')
+    add(m5['ma120'], '5分120T', 'm5')
+    add(m5['ma60'], '5分60T', 'm5')
+    if fib:
+        for k in ('0.382', '0.500', '0.618'):
+            add(fib['levels'].get(k), '黃金切割 ' + k, 'fib')
+    t5 = tfs['5']
+    add(t5.get('bb_up'), '5分22T 上軌', 'bb')
+    add(t5.get('bb_lo'), '5分22T 下軌', 'bb')
+    ov_prices = set()
+    for o in overlaps:
+        ov_prices.add(o['fib'])
+    for x in lad:
+        x['overlap'] = bool(overlaps) and (x['label'] == '5分240T' or (x['label'].startswith('黃金切割') and x['label'].split()[-1] in ov_prices))
+        tol = max(abs(price) * 0.00005, 10 ** (-p) / 2)
+        x['side'] = '現價附近' if x['price'] is None or abs(x['price'] - price) <= tol else ('壓力' if x['price'] > price else '支撐')
+        x['dist_pct'] = _sh_num((x['price'] - price) / price * 100, 2) if x['price'] is not None and price else None
+    lad.append({'price': _sh_num(price, p), 'label': '▶ 現價', 'kind': 'price', 'side': '現價', 'overlap': False, 'dist_pct': 0})
+    lad.sort(key=lambda x: -(x['price'] or 0))
+
+    # 一句話結論
+    above = [x for x in lad if x['kind'] != 'price' and x['side'] == '壓力']
+    below = [x for x in lad if x['kind'] != 'price' and x['side'] == '支撐']
+    nr = min(above, key=lambda x: x['price']) if above else None
+    ns = max(below, key=lambda x: x['price']) if below else None
+    k5 = t5.get('K')
+    pos240 = None if ma240_5 is None else ('上' if price > ma240_5 else '下')
+    m30v = _sh_sma_last(c30, 240)
+    near_wait = m30v is not None and abs(price - m30v) / m30v <= 0.004
+    absorb_hit = [a for a in absorb if a.get('tag', '').startswith('爆量長下影')]
+    parts = []
+    if near_wait and absorb_hit:
+        head = '🔵 等待區低接觀察'
+        parts.append('價格回到 30分240T（%s）附近，且 5分K 出現爆量長下影承接' % _sh_fmt(m30v, p))
+    elif near_wait:
+        head = '🟡 進入大週期等待區'
+        parts.append('價格在 30分240T（%s）附近，等 5分K 爆量止跌或站回短均再觀察' % _sh_fmt(m30v, p))
+    elif pos240 == '上' and m5.get('ma60_slope') == '上揚' and (k5 is None or k5 < 85):
+        head = '🔴 短線偏多・順勢看待'
+        parts.append('現價站上 5分240T（%s），5分60T %s' % (_sh_fmt(ma240_5, p), m5.get('ma60_slope')))
+    elif pos240 == '上':
+        head = '🟡 站上 5分240T・觀察能否站穩'
+        parts.append('現價在 5分240T（%s）之上，但短均尚未一致向上' % _sh_fmt(ma240_5, p))
+    elif nr and overlaps and any(o for o in overlaps):
+        head = '🟠 反彈遇壓觀察'
+        parts.append('現價在 5分240T（%s）之下' % _sh_fmt(ma240_5, p))
+    elif pos240 == '下' and big.get('m60_60_slope') == '下彎':
+        head = '🔻 偏弱・不追反彈'
+        parts.append('現價在 5分240T（%s）之下，60分60T 下彎' % _sh_fmt(ma240_5, p))
+    else:
+        head = '⚪ 震盪觀望'
+        parts.append('現價在 5分240T（%s）之下，等方向表態' % _sh_fmt(ma240_5, p))
+    if nr:
+        parts.append('上方最近壓力 %s %s' % (_sh_fmt(nr['price'], p), nr['label']) + ('（雙重壓力區）' if nr.get('overlap') else ''))
+    if ns:
+        parts.append('下方最近支撐 %s %s' % (_sh_fmt(ns['price'], p), ns['label']) + ('（雙重支撐區）' if ns.get('overlap') else ''))
+    if overlaps:
+        parts.append('5分240T 與黃金切割 %s 重疊' % '、'.join(o['fib'] for o in overlaps))
+    concl = head + '：' + '；'.join(parts) + '。站穩一律以「收K後不再跌破」確認。'
+
+    out = {
+        'ok': True, 'state': 'ready', 'symbol': symbol, 'name': name,
+        'price': _sh_num(price, p), 'decimals': p,
+        'last_bar': last['t'].strftime('%Y-%m-%d %H:%M'),
+        'session': '夜盤' if night else '日盤',
+        'night': night,
+        'night_note': '🌙 夜盤參考（易失真，以日盤首根 60 分 K 確認為準）' if night else '',
+        'conclusion': concl,
+        'regime': regime,
+        'ladder': lad,
+        'big': big,
+        'm5': m5,
+        'tfs': tfs,
+        'stand': stand,
+        'bars_5m': len(b5),
+        'generated_at': now.strftime('%Y-%m-%d %H:%M:%S'),
+    }
+    out.update(meta_extra or {})
+    return out
+
+_SH_RES_CACHE = {}
+_SH_RES_LOCK = _sh_threading.Lock()
+
+def _sh_norm_symbol(s):
+    s = (s or '').strip().upper()
+    if s.endswith('.TW') or s.endswith('.TWO'):
+        s = s.split('.')[0]
+    if s in ('^TWII', 'TAIEX', '加權'):
+        s = 'TWII'
+    return s
+
+@app.route('/api/shan-intraday', methods=['GET'])
+def api_shan_intraday():
+    """v7.23 🧭 姍氏分時雷達（唯讀）。?symbol=MTX|TMF|NYF|TWII|0050|台股/ETF代號；?refresh=1 強制更新"""
+    sym = _sh_norm_symbol(request.args.get('symbol', 'MTX'))
+    refresh = request.args.get('refresh', '').strip() in ('1', 'true', 'yes')
+    try:
+        if sym in _SH_FUT:
+            st = _sh_ensure_hist(refresh=refresh)
+            with _SH_HIST_LOCK:
+                have = bool(_SH_HIST['data'].get(sym))
+                prog = {'stage': _SH_HIST['stage'], 'done': _SH_HIST['done'], 'total': _SH_HIST['total'],
+                        'elapsed': int(time.time() - (_SH_HIST['t0'] or time.time())), 'error': _SH_HIST['error'],
+                        'state': _SH_HIST['state']}
+            if not have:
+                if prog['state'] == 'error':
+                    return jsonify({'ok': False, 'state': 'error', 'symbol': sym, 'error': '期交所歷史資料載入失敗：' + (prog['error'] or '')})
+                return jsonify(dict({'ok': True, 'state': 'running', 'symbol': sym, 'name': _SH_FUT[sym]}, **prog))
+            ck = 'F:' + sym
+            with _SH_RES_LOCK:
+                c = _SH_RES_CACHE.get(ck)
+            if c and not refresh and time.time() - c[0] < _SH_FUT_TTL:
+                return jsonify(_clean_json(c[1]))
+            b5, notes, rolls = _sh_futures_bars(sym)
+            if len(b5) < 30:
+                return jsonify({'ok': False, 'state': 'error', 'symbol': sym, 'error': '期貨分時資料不足'})
+            daily = _sh_daily_from_5m(b5)
+            tf = {15: _sh_resample(b5, 15), 30: _sh_resample(b5, 30), 60: _sh_resample(b5, 60)}
+            extra = {'source': '期交所逐筆檔（近月連續，轉倉價差回補）＋ mis.taifex 當日1分K', 'contract': notes.get('contract'),
+                     'live_sessions': notes.get('live_sessions'), 'history_last_file': notes.get('last_file'),
+                     'rolls': rolls, 'market': 'futures'}
+            if notes.get('live_missing'):
+                extra['live_warning'] = '⚠ 期交所即時 1 分K（' + '、'.join('夜盤' if x == 'M' else '日盤' for x in notes['live_missing']) + '）暫時抓不到，目前資料可能停在 ' + b5[-1]['t'].strftime('%m-%d %H:%M') + '，請稍後按重新整理'
+            if prog['state'] == 'running':
+                extra['history_updating'] = prog['stage']
+            res = _sh_analyze(sym, _SH_FUT[sym], b5, tf, daily, True, extra)
+            with _SH_RES_LOCK:
+                _SH_RES_CACHE[ck] = (time.time(), res)
+            return jsonify(_clean_json(res))
+        # 現貨
+        if sym not in _SH_SPOT and not (_re.fullmatch(r'[0-9]{4,6}[A-Z]?', sym or '')):
+            return jsonify({'ok': False, 'state': 'error', 'error': '代號格式不正確（請輸入台股／ETF 代號，例如 2330、00685L）'}), 400
+        ck = 'S:' + sym
+        with _SH_SPOT_LOCK:
+            c = _SH_SPOT_CACHE.get(ck)
+        if c and not refresh and time.time() - c[0] < _SH_SPOT_TTL:
+            out = dict(c[1])
+            out['cached'] = True
+            return jsonify(_clean_json(out))
+        ysym, nm = _sh_resolve_spot(sym)
+        if not ysym:
+            return jsonify({'ok': False, 'state': 'error', 'symbol': sym, 'error': 'Yahoo Finance 查不到代號 %s（已試 .TW 與 .TWO）' % sym}), 404
+        data = _sh_spot_bars(ysym)
+        if not data or len(data['b5']) < 30:
+            return jsonify({'ok': False, 'state': 'error', 'symbol': sym, 'error': '分時資料不足'}), 502
+        extra = {'source': 'Yahoo Finance 分時（%s）' % ysym, 'market': 'spot', 'custom': sym not in _SH_SPOT}
+        res = _sh_analyze(sym, nm, data['b5'], data['tf'], data['daily'], False, extra)
+        with _SH_SPOT_LOCK:
+            _SH_SPOT_CACHE[ck] = (time.time(), res)
+            if len(_SH_SPOT_CACHE) > 60:
+                for k in sorted(_SH_SPOT_CACHE, key=lambda k: _SH_SPOT_CACHE[k][0])[:20]:
+                    _SH_SPOT_CACHE.pop(k, None)
+        return jsonify(_clean_json(res))
+    except Exception as ex:
+        return jsonify({'ok': False, 'state': 'error', 'symbol': sym, 'error': '計算失敗：' + str(ex)}), 500
 
 if __name__ == '__main__':
     app.run()

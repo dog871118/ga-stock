@@ -1,5 +1,5 @@
-# 東東.STOCK - 即時追蹤 + 每日戰報整合版（後端與原 GA Stock v8 相同）
-# v7.23：在「📐 姍姊布林」分頁上半部新增「🧭 姍氏分時雷達」與唯讀 GET /api/shan-intraday（小台／微台／0050期近全、加權、0050，並支援自訂台股／ETF 代號，前端 localStorage 保存）：大週期定位（30分240T、60分60T/120T/240T 斜率、60分22T 中軌、日線5T 乖離）、5分K 雷達（60T/120T/240T、120撞240、黃金切割與 5分240T 重疊、爆量承接針）、四週期 22T 布林＋9KD、收K站穩確認、區間／趨勢盤、夜盤參考標註、一句話結論與點位階梯；期貨歷史以背景執行緒逐檔串流處理期交所逐筆檔並疊加 mis.taifex 當日 1 分K；原姍姊布林下半部與所有既有交易邏輯完全不變
+# 天天STOCK - 即時追蹤 + 每日戰報整合版（後端與原 GA Stock v8 相同）
+# v7.23：在「📐 姍姊布林」分頁上半部新增「🧭 姍姊分時雷達」與唯讀 GET /api/shan-intraday（小台／微台／0050期近全、加權、0050，並支援自訂台股／ETF 代號，前端 localStorage 保存）：大週期定位（30分240T、60分60T/120T/240T 斜率、60分22T 中軌、日線5T 乖離）、5分K 雷達（60T/120T/240T、120撞240、黃金切割與 5分240T 重疊、爆量承接針）、四週期 22T 布林＋9KD、收K站穩確認、區間／趨勢盤、夜盤參考標註、一句話結論與點位階梯；期貨歷史以背景執行緒逐檔串流處理期交所逐筆檔並疊加 mis.taifex 當日 1 分K；原姍姊布林下半部與所有既有交易邏輯完全不變
 # v7.22：新增兩個內建主流分頁「🧩 軟體-系統整合」（5212 凌網、6898 程曦資訊、7823 奧義賽博-KY創、6697 東捷資訊、7547 碩網、6902 GOGOLOOK）與「📡 電子中游-網通」（5388 中磊、5353 台林、3596 智易、3704 合勤控、6263 普萊德、3558 神準），以唯讀 GET /api/batch 載入原本的訊號卡，不寫雲端自選群組；RS 主流多空雷達「資服資安」主題補齊上述 6 檔資服股，並新增「網通」主題收錄上述 6 檔網通股；其他交易邏輯完全不變
 # v7.21：補齊「🎯 RS 主流多空雷達」16 大細分主題中 'PCB/CCL/ABF' 清單（16→29 檔），新增 2316 楠梓電、3715 定穎投控、8155 博智、2355 敬鵬、8039 台虹、6153 嘉聯益、5349 先豐、6278 台表科、5469 瀚宇博、5439 高技、4927 泰鼎-KY、6672 騰輝電子-KY、8021 尖點，避免中小型 PCB 起爆股被歸到官方大類「電子零組件業」而看不出 PCB 族群發動；100% 保留 v7.20 逆勢試單通道與所有既有功能
 # v7.20：新增「⚡ 空頭期・逆勢最強主流小倉試單通道」（依使用者 2026-12-22 拍板，免回測直接納入）：大盤非多頭（regime != bull）時，若多頭 #1 主流族群 ≥2 檔創 20 日新高且均 RS ≥ +25%，開放小倉 15%～20% 切入該族「距 MA20 ≤ 15%」的前 1～2 強；緊防守＝收盤跌破 10MA 或 −7% 硬停損取較近者；龍頭皆過熱（>15%）則列出前 1～2 強的 10MA／「持有＋收跌」低接參考價。/api/rs-radar 新增 counter_trend_probe 與個股 ma10 欄位，RS 雷達頁在非多頭時顯示試單通道區塊；100% 保留 v7.19 族群點擊展開與所有既有功能
@@ -646,7 +646,7 @@ def market_save():
 
 
 # ════════════════════════════════════════════════════════════════════
-# v7.9：大盤分析整合進東東STOCK（移植自「大盤分析」Colab 版：雙溫度計、止穩、極值偵測、降溫路徑）
+# v7.9：大盤分析整合進天天STOCK（移植自「大盤分析」Colab 版：雙溫度計、止穩、極值偵測、降溫路徑）
 #   /api/market-calc：伺服器直接從 yfinance ^TWII 計算，結果快取 12 分鐘；不用再跑 Colab、不用複製貼上
 #   演算法與輸出欄位照原程式搬（函式名加 mk_ 前綴避免撞名），只額外處理資料面的坑：
 #   ① Yahoo ^TWII 日K常缺最新交易日 → 原程式用 60分K 補（收盤不準、量=0）→ 改用證交所官方 MI_5MINS_HIST 開高低收校正
@@ -882,7 +882,7 @@ def mk_trend_of(close):
     return "盤整"
 
 
-# ---------- 收盤價買賣訊號（V1.2：與東東app/V27 同一套 2 日收盤突破狀態機） ----------
+# ---------- 收盤價買賣訊號（V1.2：與天天app/V27 同一套 2 日收盤突破狀態機） ----------
 def mk_close_signal(close):
     """
     逐根K棒跑完整狀態機（不跳關）：
@@ -1171,7 +1171,7 @@ def mk_analyze_core(df_d, df_w, df_h, _hist=None, tw_now=None, twse=None, _debug
     tr_d = mk_trend_of(cd)
     tr_h = mk_trend_of(mk_col(df_h,"Close")) if not df_h.empty else "無60分資料"
 
-    # --- ★ V1.2：收盤價買賣訊號（與東東app/V27 同邏輯，日線+週線）---
+    # --- ★ V1.2：收盤價買賣訊號（與天天app/V27 同邏輯，日線+週線）---
     sig_d, cnt_d = mk_close_signal(cd)
     sig_w, cnt_w = mk_close_signal(cw)
     sig_d_txt = f"{MK_SIG_ICON[sig_d]}{sig_d}" + (f"（第{cnt_d}天）" if sig_d in ("持有","空手") else "（今日觸發）")
@@ -1433,7 +1433,7 @@ def mk_analyze_core(df_d, df_w, df_h, _hist=None, tw_now=None, twse=None, _debug
     L.append("="*52)
     L.append(f"  指數 {mk_rnd(price,2)}   {'▲' if chg>=0 else '▼'}{mk_rnd(abs(chg),2)} ({mk_rnd(chgp,2)}%)")
     L.append("")
-    L.append(f"  ★ 收盤價買賣訊號（同東東app/V27）")
+    L.append(f"  ★ 收盤價買賣訊號（同天天app/V27）")
     L.append(f"    日線：{sig_d_txt}　週線：{sig_w_txt}")
     if sig_d in ("持有", "買進"):
         L.append(f"    明日收盤 跌破 {sig_lo2} → 賣出；守住則續抱")
@@ -1568,7 +1568,7 @@ HTML_PAGE = """<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>東東.STOCK</title>
+<title>天天STOCK</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 html, body {
@@ -2215,7 +2215,7 @@ button.rs-heat-pill.short.active{background:rgba(48,209,88,.38);color:#fff;borde
 .rs-probe-rule{margin-top:7px;font-size:11.5px;color:#9cc2e6;line-height:1.6;}
 
 
-/* v7.23：🧭 姍氏分時雷達 */
+/* v7.23：🧭 姍姊分時雷達 */
 .sir-box{margin:8px 10px 4px;padding:10px;background:#0b1728;border:1px solid #24507e;border-radius:12px;color:#dbe7f3;}
 .sir-head{display:flex;justify-content:space-between;align-items:center;gap:8px;}
 .sir-refresh{padding:6px 10px;border-radius:8px;border:1px solid #38bdf8;background:#12304f;color:#fff;font-weight:700;cursor:pointer;}
@@ -2263,7 +2263,7 @@ button.rs-heat-pill.short.active{background:rgba(48,209,88,.38);color:#fff;borde
 
 <div class="hdr">
   <div class="hdr-top">
-    <div class="logo">東東.STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.23</span></div>
+    <div class="logo">天天STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.23</span></div>
     <div class="hdr-btns" id="trackBtns">
       <button class="hbtn" onclick="toggleSigHelp()">❔ 說明</button>
       <button class="hbtn" id="btnLoad" onclick="loadCloud()">⬇ 載雲端</button>
@@ -5414,7 +5414,7 @@ function renderMkt(){
       <div style="color:#62788f;margin-top:8px;font-size:11px">溫度擅長標極端、給背景、提醒紀律；不擅長抓精確高低點。當風險溫度計用，不當買賣開關。</div>
     </div>`;
   h+=`</div>`;
-  // ===== ★ v4 新增：收盤價買賣訊號卡（同東東app/V27 個股訊號邏輯，讀 大盤分析 V1.2+ 的「收盤價訊號」欄位）=====
+  // ===== ★ v4 新增：收盤價買賣訊號卡（同天天app/V27 個股訊號邏輯，讀 大盤分析 V1.2+ 的「收盤價訊號」欄位）=====
   const cs=MKT['收盤價訊號']||null;
   if(cs){
     const dA=rg(cs,'日線','—'), wA=rg(cs,'週線','—');
@@ -6003,7 +6003,7 @@ function renderMovers(dir){
   }).join('');
   h+='</div><div class="x-note">★＝已在你的自選群組裡。點一列可跳到下方訊號卡（需先載入）。</div>';
   const ids=d.rows.map(r=>r.id), have=ids.filter(id=>MOVCARD[id]).length;
-  h+='<div class="x-sec">訊號卡（東東STOCK 原本的日／週訊號、均線、布林、評分、五段式）</div>';
+  h+='<div class="x-sec">訊號卡（天天STOCK 原本的日／週訊號、均線、布林、評分、五段式）</div>';
   h+='<div class="imp-bar"><button class="imp-btn" id="mvCardBtn" onclick="loadMoverCards('+"'"+dir+"'"+')">'
     +(MOVCARDLOAD?'載入中…':(have<ids.length?'⚡ 載入 '+ids.length+' 檔訊號卡（每 5 檔一批，約 1～3 分鐘）':'✓ 已載入 '+have+' 檔，按此重抓'))+'</button></div>';
   h+=ids.filter(id=>MOVCARD[id]).map((id,i)=>'<div id="mvc-'+id+'">'+rc(Object.assign({id:id},MOVCARD[id]),-1,i,true)+'</div>').join('');
@@ -6059,7 +6059,7 @@ function renderThemeList(k){
   }).join('');
   h+='</div><div class="x-note">內建主流清單（不佔用自選群組、不會寫入雲端）。★＝已在你的自選群組裡。按「⚡ 掃描」載入下方訊號卡。</div>';
   if(have){
-    h+='<div class="x-sec">訊號卡（東東STOCK 原本的日／週訊號、均線、布林、評分、五段式）</div>';
+    h+='<div class="x-sec">訊號卡（天天STOCK 原本的日／週訊號、均線、布林、評分、五段式）</div>';
     h+=ids.filter(id=>THCARD[id]&&THCARD[id].daily).map((id,i)=>'<div id="thc-'+id+'">'+rc(Object.assign({id:id},THCARD[id]),-1,i,true)+'</div>').join('');
   } else if(!THLOAD[k]) {
     h+='<div class="empty">尚未掃描<br>按右上「⚡ 掃描」載入 '+ids.length+' 檔訊號</div>';
@@ -6871,7 +6871,7 @@ async function shanLoadCloud(){
   SHAN.busy=false; renderShan();
 }
 
-// ════════ v7.23：🧭 姍氏分時雷達（放在「📐 姍姊布林」分頁上半部；下半部原本個股日線 22T 布林篩選不變）════════
+// ════════ v7.23：🧭 姍姊分時雷達（放在「📐 姍姊布林」分頁上半部；下半部原本個股日線 22T 布林篩選不變）════════
 // 唯讀 GET /api/shan-intraday?symbol=…；自訂代號只存在本機 localStorage，不做任何 POST。
 const SIR_BUILTIN=[['MTX','小台近全'],['TMF','微台近全'],['NYF','0050期近全'],['TWII','加權日盤'],['0050','0050日盤']];
 const SIR_LS='dd_shan_intraday_custom_v723', SIR_LS_CUR='dd_shan_intraday_cur_v723';
@@ -6917,7 +6917,7 @@ function sirPanel(){
   sirEnsure();
   const D=SIR.data, custom=sirCustom();
   let h='<div class="sir-box">';
-  h+='<div class="sir-head"><div class="x-title">🧭 姍氏分時雷達</div><button class="sir-refresh" onclick="sirLoad(null,true)"'+(SIR.busy?' disabled':'')+'>🔄 重新整理</button></div>';
+  h+='<div class="sir-head"><div class="x-title">🧭 姍姊分時雷達</div><button class="sir-refresh" onclick="sirLoad(null,true)"'+(SIR.busy?' disabled':'')+'>🔄 重新整理</button></div>';
   h+='<div class="sir-tabs">'
     +SIR_BUILTIN.map(([k,l])=>'<button class="sir-btn'+(SIR.sym===k?' on':'')+'" onclick="sirPick(\\''+k+'\\')">'+l+'</button>').join('')
     +custom.map(c=>'<span class="sir-cus'+(SIR.sym===c?' on':'')+'"><button class="sir-btn'+(SIR.sym===c?' on':'')+'" onclick="sirPick(\\''+c+'\\')">'+decEsc(c)+'</button><button class="sir-del" title="刪除自訂代號" onclick="sirDel(\\''+c+'\\')">✕</button></span>').join('')
@@ -6975,7 +6975,7 @@ function sirPanel(){
     const S=D.stand||[];
     h+='<div class="sir-sec">⑤ 站穩確認（收K後不再跌破）</div><div class="pk-wrap"><table class="pk-t sir-t"><tr><th>關鍵位</th><th>價位</th><th>狀態</th></tr>'
       +S.map(x=>'<tr><td>'+decEsc(x.level)+'</td><td>'+sirF(x.price,p)+'</td><td style="color:'+(x.key==='hold_above'?'#ff8a80':x.key==='below'?'#7ee787':'#ffd60a')+'">'+decEsc(x.status)+'</td></tr>').join('')+'</table></div>';
-    h+='<div class="sir-small">資料來源：'+decEsc(D.source||'')+(D.contract?'｜合約月份 '+decEsc(D.contract):'')+(D.live_sessions&&D.live_sessions.length?'｜即時疊加 '+decEsc(D.live_sessions.join('、')):'')+'｜產生時間 '+decEsc(D.generated_at||'')+'（台灣時間）<br>姍氏方法為輔助判讀，不取代寶塔線與雙軌制的進出場紀律。</div>';
+    h+='<div class="sir-small">資料來源：'+decEsc(D.source||'')+(D.contract?'｜合約月份 '+decEsc(D.contract):'')+(D.live_sessions&&D.live_sessions.length?'｜即時疊加 '+decEsc(D.live_sessions.join('、')):'')+'｜產生時間 '+decEsc(D.generated_at||'')+'（台灣時間）<br>姍姊方法為輔助判讀，不取代寶塔線與雙軌制的進出場紀律。</div>';
   }
   h+='</div><div class="sir-div">📐 以下為原本的個股日線 22T 布林篩選</div>';
   return h;
@@ -6992,7 +6992,7 @@ function renderShan(){
   const dates=[...new Set(U.list.map(s=>s.data_date).filter(Boolean))].sort();
   const sel=(k,opts)=>'<select onchange="shanSet(\\''+k+'\\',Number(this.value))">'+opts.map(([v,l])=>'<option value="'+v+'"'+(P[k]===v?' selected':'')+'>'+l+'</option>').join('')+'</select>';
   const chk=(k,l)=>'<label><input type="checkbox"'+(P[k]?' checked':'')+' onchange="shanSet(\\''+k+'\\',this.checked)"> '+l+'</label>';
-  let h=sirPanel();  // v7.23：上半部姍氏分時雷達
+  let h=sirPanel();  // v7.23：上半部姍姊分時雷達
   h+='<div class="grp-bar"><div class="x-title">📐 姍姊布林（22T 布林量化篩選）</div></div>';
   h+='<div class="x-note">用自選群組已掃描的資料，在瀏覽器即時篩選（切換參數不重新抓資料）。<b>只是篩選工具，不是買賣訊號</b>；原本的日線／週線訊號、精選3+5 都沒有改。</div>';
   h+='<div class="shan-modes">'
@@ -10047,7 +10047,7 @@ def home():
 
 
 
-# ════════ v7.23：🧭 姍氏分時雷達（唯讀 GET /api/shan-intraday）════════
+# ════════ v7.23：🧭 姍姊分時雷達（唯讀 GET /api/shan-intraday）════════
 # 把姍的分時看盤法量化：大週期定位（30分240T、60分60T/120T/240T 斜率、60分22T 布林中軌、日線5T 乖離）、
 # 5分K 實戰雷達（5分60T/120T/240T、120撞240、黃金切割 0.382/0.5/0.618 與 5分240T 重疊、爆量承接針）、
 # 四週期 22T 布林＋9KD（鈍化／背離）、「站穩＝收K後不再跌破」、區間盤／趨勢盤、夜盤參考標註、一句話結論與點位階梯。
@@ -11180,7 +11180,7 @@ def _sh_norm_symbol(s):
 
 @app.route('/api/shan-intraday', methods=['GET'])
 def api_shan_intraday():
-    """v7.23 🧭 姍氏分時雷達（唯讀）。?symbol=MTX|TMF|NYF|TWII|0050|台股/ETF代號；?refresh=1 強制更新"""
+    """v7.23 🧭 姍姊分時雷達（唯讀）。?symbol=MTX|TMF|NYF|TWII|0050|台股/ETF代號；?refresh=1 強制更新"""
     sym = _sh_norm_symbol(request.args.get('symbol', 'MTX'))
     refresh = request.args.get('refresh', '').strip() in ('1', 'true', 'yes')
     try:

@@ -1,5 +1,5 @@
 # 東東.STOCK - 即時追蹤 + 每日戰報整合版（後端與原 GA Stock v8 相同）
-# v7.23：在「📐 姍氏布林」分頁上半部新增「🧭 姍氏分時雷達」與唯讀 GET /api/shan-intraday（小台／微台／0050期近全、加權、0050，並支援自訂台股／ETF 代號，前端 localStorage 保存）：大週期定位（30分240T、60分60T/120T/240T 斜率、60分22T 中軌、日線5T 乖離）、5分K 雷達（60T/120T/240T、120撞240、黃金切割與 5分240T 重疊、爆量承接針）、四週期 22T 布林＋9KD、收K站穩確認、區間／趨勢盤、夜盤參考標註、一句話結論與點位階梯；期貨歷史以背景執行緒逐檔串流處理期交所逐筆檔並疊加 mis.taifex 當日 1 分K；原姍氏布林下半部與所有既有交易邏輯完全不變
+# v7.23：在「📐 姍姊布林」分頁上半部新增「🧭 姍氏分時雷達」與唯讀 GET /api/shan-intraday（小台／微台／0050期近全、加權、0050，並支援自訂台股／ETF 代號，前端 localStorage 保存）：大週期定位（30分240T、60分60T/120T/240T 斜率、60分22T 中軌、日線5T 乖離）、5分K 雷達（60T/120T/240T、120撞240、黃金切割與 5分240T 重疊、爆量承接針）、四週期 22T 布林＋9KD、收K站穩確認、區間／趨勢盤、夜盤參考標註、一句話結論與點位階梯；期貨歷史以背景執行緒逐檔串流處理期交所逐筆檔並疊加 mis.taifex 當日 1 分K；原姍姊布林下半部與所有既有交易邏輯完全不變
 # v7.22：新增兩個內建主流分頁「🧩 軟體-系統整合」（5212 凌網、6898 程曦資訊、7823 奧義賽博-KY創、6697 東捷資訊、7547 碩網、6902 GOGOLOOK）與「📡 電子中游-網通」（5388 中磊、5353 台林、3596 智易、3704 合勤控、6263 普萊德、3558 神準），以唯讀 GET /api/batch 載入原本的訊號卡，不寫雲端自選群組；RS 主流多空雷達「資服資安」主題補齊上述 6 檔資服股，並新增「網通」主題收錄上述 6 檔網通股；其他交易邏輯完全不變
 # v7.21：補齊「🎯 RS 主流多空雷達」16 大細分主題中 'PCB/CCL/ABF' 清單（16→29 檔），新增 2316 楠梓電、3715 定穎投控、8155 博智、2355 敬鵬、8039 台虹、6153 嘉聯益、5349 先豐、6278 台表科、5469 瀚宇博、5439 高技、4927 泰鼎-KY、6672 騰輝電子-KY、8021 尖點，避免中小型 PCB 起爆股被歸到官方大類「電子零組件業」而看不出 PCB 族群發動；100% 保留 v7.20 逆勢試單通道與所有既有功能
 # v7.20：新增「⚡ 空頭期・逆勢最強主流小倉試單通道」（依使用者 2026-12-22 拍板，免回測直接納入）：大盤非多頭（regime != bull）時，若多頭 #1 主流族群 ≥2 檔創 20 日新高且均 RS ≥ +25%，開放小倉 15%～20% 切入該族「距 MA20 ≤ 15%」的前 1～2 強；緊防守＝收盤跌破 10MA 或 −7% 硬停損取較近者；龍頭皆過熱（>15%）則列出前 1～2 強的 10MA／「持有＋收跌」低接參考價。/api/rs-radar 新增 counter_trend_probe 與個股 ma10 欄位，RS 雷達頁在非多頭時顯示試單通道區塊；100% 保留 v7.19 族群點擊展開與所有既有功能
@@ -10,7 +10,7 @@
 # v7.15：新增「🎯 RS 主流多空雷達」分頁與唯讀 /api/rs-radar（6年跨產業108檔零後見之明回測3條骨幹：大盤 DC20＋EMA20/60 三態開關、多頭創20日新高 RS 前5強＋MA20 出場、空頭爆量1.5x破20日低 RS 最弱前5弱＋20日高/+8%停損，15分鐘快取）；自選股上方強化可點擊 KPI 篩選卡「持有＋收跌（多頭未壞・拉回低接觀察）」「空手＋收漲（空手反彈觀察）」
 # v7.14：「今日決策」第 1 關改直接依大盤日線寶塔／收盤價訊號（買進・持有＝綠燈可做多；賣出・空手＝紅燈），
 #        不再因波段方向偏空把寶塔買進／持有蓋成「觀望」；今日決策頁不再顯示「觀望」
-# v7.13：新增「📐 姍氏布林」分頁（22T 布林可量化決策流程：中軌順勢多／下軌天地單候選／綜合評分0–100；防守均線、距下軌、5日量能、評分門檻可即時切換）；
+# v7.13：新增「📐 姍姊布林」分頁（22T 布林可量化決策流程：中軌順勢多／下軌天地單候選／綜合評分0–100；防守均線、距下軌、5日量能、評分門檻可即時切換）；
 #        /api/batch 只新增欄位 bb22_mid/up/lo、bb22_mid_dir、above_bb22_mid、dist_bb22_lo_pct、bb22_pct、ma5d/ma10d(+_dir)、open_price、chg_pct、vol_ratio_5d、shan_*；原有欄位與訊號完全不變
 # v7.12：修正「今日漲幅前50／跌幅前50」上市資料停在前一天——上市改以證交所 MI_INDEX 為主要來源（備援 STOCK_DAY_ALL 開放資料，最後才用 OpenAPI STOCK_DAY_ALL）；
 #        上市資料日比上櫃舊時自動改試其他來源；快取中上市較舊時不沿用；「↻ 重新整理」（refresh=1）維持繞過快取
@@ -142,7 +142,7 @@ def _clean(obj):
     return obj
 
 
-# ════════ v7.13：姍氏布林（可量化決策流程；純資訊欄位，不改原本日線／週線訊號、評分、精選）════════
+# ════════ v7.13：姍姊布林（可量化決策流程；純資訊欄位，不改原本日線／週線訊號、評分、精選）════════
 # 22T 布林＝22 日均線 ± 2 倍「母體標準差」（ddof=0），與 v7.3 起的 bb_up/bb_mid/bb_low 完全同一套算法（看盤軟體 BBAND 22,2）。
 # 5 日量比 vol_ratio_5d＝今日量 ÷「前 5 日（不含今日）」均量——與既有 vol_ratio（今日量 ÷ 前 20 日均量、不含今日）同一種寫法。
 def _shan_dir(a, b):
@@ -499,7 +499,7 @@ def get_signals(stock_id):
             pass
 
 
-        # v7.13：姍氏布林欄位（純新增；任何錯誤都不影響原本欄位）
+        # v7.13：姍姊布林欄位（純新增；任何錯誤都不影響原本欄位）
         try:
             _shan = shan_calc(close_d, _col_d('Open'), vol_s, d_action, w_action, ma5_dir, ma10_dir)
         except Exception:
@@ -2084,7 +2084,7 @@ details.dec-fold > summary + * { margin-top: 10px; }
 .more-btn.on { border-color: var(--accent); color: var(--accent); }
 .more-btn.full { grid-column: 1 / -1; }
 
-/* ════════ v7.13：📐 姍氏布林（22T 布林量化篩選；純資訊，不改原本訊號）════════ */
+/* ════════ v7.13：📐 姍姊布林（22T 布林量化篩選；純資訊，不改原本訊號）════════ */
 .shan-modes{display:flex;gap:6px;margin:6px 14px;flex-wrap:wrap;}
 .shan-mbtn{flex:1;min-width:96px;padding:8px 6px;border-radius:10px;border:1px solid #1e3a5f;background:#0e1c30;color:#9fb6cc;font-size:12.5px;font-weight:700;cursor:pointer;}
 .shan-mbtn.on{background:#173a5e;border-color:#38bdf8;color:#fff;}
@@ -3004,7 +3004,7 @@ async function scan(gi){
         s.new_low_10=r.new_low_10; s.vol_ratio=r.vol_ratio; s.data_date=r.data_date;
         s.bb_up=r.bb_up; s.bb_mid=r.bb_mid; s.bb_low=r.bb_low;
         s.bb_pct=r.bb_pct; s.bb_bw=r.bb_bw; s.bb_state=r.bb_state;
-        SHAN_KEYS.forEach(k=>{ if(r[k]!==undefined) s[k]=r[k]; });   // v7.13：姍氏布林欄位（只存數值，不存說明文字，快照不會變太大）
+        SHAN_KEYS.forEach(k=>{ if(r[k]!==undefined) s[k]=r[k]; });   // v7.13：姍姊布林欄位（只存數值，不存說明文字，快照不會變太大）
         s.name=r.name||'';
         hs.push({id:s.id,price:r.price,daily:r.daily,weekly:r.weekly});
       }
@@ -5938,7 +5938,7 @@ function rptTmr(){
 
 // ════════ v7.8：今日漲幅／跌幅前50 ＋ 精選 3+5（多空都列）════════
 let xtab=null;  // null＝自選群組；'up'／'down'／'picks'＝v7.8 新分頁
-const XTABS=[['rs','🎯 RS主流多空雷達'],['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5'],['dbl','🦶 雙腳候選清單'],['shan','📐 姍氏布林'],['si','🧩 軟體-系統整合'],['nc','📡 電子中游-網通']];  // v7.22：兩大主流內建分頁  // v7.15：新增RS主流多空雷達
+const XTABS=[['rs','🎯 RS主流多空雷達'],['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5'],['dbl','🦶 雙腳候選清單'],['shan','📐 姍姊布林'],['si','🧩 軟體-系統整合'],['nc','📡 電子中游-網通']];  // v7.22：兩大主流內建分頁  // v7.15：新增RS主流多空雷達
 function xsw(t){ xtab=t; renderTabs(); renderX(); window.scrollTo(0,0); }
 function renderX(){ if(xtab==='rs') renderRsRadar(); else if(xtab==='picks') renderPicks(); else if(xtab==='dbl') renderDbl(); else if(xtab==='shan') renderShan(); else if(THLIST[xtab]) renderThemeList(xtab); else renderMovers(xtab); }  // v7.22
 
@@ -6817,7 +6817,7 @@ function renderDbl(){
   m.innerHTML=h;
 }
 
-// ════════ v7.13：📐 姍氏布林（22T 布林可量化決策流程）════════
+// ════════ v7.13：📐 姍姊布林（22T 布林可量化決策流程）════════
 // 資料來源：自選群組已掃描的 /api/batch 結果（新增欄位 bb22_*、ma5d、vol_ratio_5d…）。參數切換只在瀏覽器重算，不重新抓資料、不做任何 POST。
 // 純資訊篩選：不改原本日線／週線買賣訊號、精選3+5、今日決策的任何結果。
 const SHAN_KEYS=['bb22_mid','bb22_up','bb22_lo','bb22_mid_dir','above_bb22_mid','dist_bb22_lo_pct','bb22_pct',
@@ -6871,7 +6871,7 @@ async function shanLoadCloud(){
   SHAN.busy=false; renderShan();
 }
 
-// ════════ v7.23：🧭 姍氏分時雷達（放在「📐 姍氏布林」分頁上半部；下半部原本個股日線 22T 布林篩選不變）════════
+// ════════ v7.23：🧭 姍氏分時雷達（放在「📐 姍姊布林」分頁上半部；下半部原本個股日線 22T 布林篩選不變）════════
 // 唯讀 GET /api/shan-intraday?symbol=…；自訂代號只存在本機 localStorage，不做任何 POST。
 const SIR_BUILTIN=[['MTX','小台近全'],['TMF','微台近全'],['NYF','0050期近全'],['TWII','加權日盤'],['0050','0050日盤']];
 const SIR_LS='dd_shan_intraday_custom_v723', SIR_LS_CUR='dd_shan_intraday_cur_v723';
@@ -6993,7 +6993,7 @@ function renderShan(){
   const sel=(k,opts)=>'<select onchange="shanSet(\\''+k+'\\',Number(this.value))">'+opts.map(([v,l])=>'<option value="'+v+'"'+(P[k]===v?' selected':'')+'>'+l+'</option>').join('')+'</select>';
   const chk=(k,l)=>'<label><input type="checkbox"'+(P[k]?' checked':'')+' onchange="shanSet(\\''+k+'\\',this.checked)"> '+l+'</label>';
   let h=sirPanel();  // v7.23：上半部姍氏分時雷達
-  h+='<div class="grp-bar"><div class="x-title">📐 姍氏布林（22T 布林量化篩選）</div></div>';
+  h+='<div class="grp-bar"><div class="x-title">📐 姍姊布林（22T 布林量化篩選）</div></div>';
   h+='<div class="x-note">用自選群組已掃描的資料，在瀏覽器即時篩選（切換參數不重新抓資料）。<b>只是篩選工具，不是買賣訊號</b>；原本的日線／週線訊號、精選3+5 都沒有改。</div>';
   h+='<div class="shan-modes">'
     +[['A','A 中軌順勢多'],['B','B 下軌天地單候選'],['ALL','全部（依評分）']].map(([k,l])=>'<button class="shan-mbtn'+(P.mode===k?' on':'')+'" onclick="shanSet(\\'mode\\',\\''+k+'\\')">'+l+'</button>').join('')+'</div>';

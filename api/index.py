@@ -1,4 +1,25 @@
 # 天天STOCK - 即時追蹤 + 每日戰報整合版（後端與原 GA Stock v8 相同）
+# v7.26：「去蕪存菁、化繁為簡、大賺小賠」全面限制刪減版（20 項盤點全數落地）：
+#   - 進場核心門檻只留三條：① 寶塔翻紅（收盤突破前2日高，沿用 calc_signal）或「持有」 ② 收盤站上 10MA ③ 基本流動性（今日成交值 ≥ 3,000 萬或 20 日均 ≥ 3,000 萬）。
+#   - 新增首要分頁「✅ 全市場買訊總表」（GET /api/market-buy-table，背景掃描＋30分鐘快取＋支援 ?asof=YYYY-MM-DD 重播），列出全市場符合三條門檻全部個股（不限檔數），含主流#／單兵突破／過熱／自選／跌深反彈標籤、隔日觸發價與 10MA／−7% 較近停損；提供篩選按鈕（全部／主流／首日突破／跌深反彈／自選／過熱）與排序（首日突破優先）。
+#   - 今日決策整合全市場買訊總表、不再因大盤偏弱將多方判「避」或摺疊，改標「大盤偏弱：小倉（建議倉位）」並取消 5 列上限。
+#   - RS 雷達取消 340 檔上限與前 5 強／每族 3 檔／熱度 20 族上限，流動性降為 3,000 萬，多頭條件改為三條核心門檻（創 20 日高改標籤），DC20 翻空改標示建議倉位，逆勢試單通道取消僅看第 1 名與過熱排除，跌深反彈候選永不列空方。
+#   - 精選 3+5 取消僅取前 2 主流、≥4 檔門檻、短線／波段多層預篩、風報比／停損排除、檔數上限與舊資料日刪除（改標「資料較舊」）。
+#   - 族群點火改為個股點火即列（量比 ≥2x 與族群同步皆改為標籤，取消每族前 3 上限）；跌深反彈取消僅限前主流與 2 億門檻（降為 3,000 萬）；儀表板精選取消排除與 5 檔上限；雙腳候選擴至全市場 ≥3,000 萬；姍姊布林預設顯示全部。
+# v7.25：新增兩大實戰內化模組（唯讀 GET API＋前端分頁，不改動其他既有邏輯與門檻）：
+#   (A)「🚦 姍姊期貨多空燈」（GET /api/futures-light，支援 ?symbol=MTX|TMF|NYF 與 ?asof=YYYY-MM-DD HH:MM）：
+#       沿用期交所近月日夜盤連續 K 線，計算 60分 240T（對照前5根判讀翻揚／走平／下彎）與 120T 防守／壓力位，
+#       並輸出 60分／15分／5分 22T 布林（上中下軌、中軌方向、開口擴大／收斂）＋ KD 9/3/3 ＋ TOWER 寶塔線與各週期一行判讀。
+#   (B)「🔥 族群同步點火雷達」（GET /api/ignition-radar，支援 ?asof=YYYY-MM-DD 歷史重播，背景執行緒＋30分鐘快取）：
+#       全市場動態掃描（16大細分主題＋官方產業別），不要求創20日新高，提早捕捉起漲：
+#       個股點火＝漲幅≥+3%、量≥5日均量(不含當日)2倍、收盤站上10MA、成交值≥3,000萬；
+#       族群點火＝同族≥3檔或達可交易檔數30%（且≥2檔），標註「🔥 首日點火」或「連續點火 N 日」，
+#       列出前3強與隔日試單觸發價（當日高）、停損（當日低與-7%取較近）、小倉3～5%。
+# v7.24：新增「🔄 空頭跌深反彈・前主流回歸通道」分頁與唯讀 GET /api/rebound-radar（背景執行緒＋30分鐘快取，不撞 Render 30s 逾時）：
+#        全市場動態掃描前主流族群（PCB/CCL/ABF、記憶體、AI伺服器、散熱、光通訊CPO、半導體設備CoWoS，並動態納入近 120 日曾進 RS 前 2 之細分主題），
+#        候選門檻為 20 日均成交值 ≥ 2 億且距 60 日最高收盤 ≥ 20%（PCB 必掃名單 29 檔一律納入並標示達標狀態），不套用 RS／20日新高／10MA 翻揚濾網；
+#        新增跌深等級（極深：距60日高≥50%且MA20乖離≤−15%；深跌：距60日高≥30%且MA20乖離≤−10%；其餘一般回檔）、MA20／MA60 乖離%、大盤反彈四條件觸發燈與大盤跌深區背景燈（距60日高≥10%）；
+#        同步於 RS 雷達與「今日決策」防呆：跌深反彈候選（含全部 PCB 必掃名單）不再被列為「避開」或空頭放空／破底警戒；其餘既有交易邏輯與門檻完全不變
 # v7.23：在「📐 姍姊布林」分頁上半部新增「🧭 姍姊分時雷達」與唯讀 GET /api/shan-intraday（小台／微台／0050期近全、加權、0050，並支援自訂台股／ETF 代號，前端 localStorage 保存）：大週期定位（30分240T、60分60T/120T/240T 斜率、60分22T 中軌、日線5T 乖離）、5分K 雷達（60T/120T/240T、120撞240、黃金切割與 5分240T 重疊、爆量承接針）、四週期 22T 布林＋9KD、收K站穩確認、區間／趨勢盤、夜盤參考標註、一句話結論與點位階梯；期貨歷史以背景執行緒逐檔串流處理期交所逐筆檔並疊加 mis.taifex 當日 1 分K；原姍姊布林下半部與所有既有交易邏輯完全不變
 # v7.22：新增兩個內建主流分頁「🧩 軟體-系統整合」（5212 凌網、6898 程曦資訊、7823 奧義賽博-KY創、6697 東捷資訊、7547 碩網、6902 GOGOLOOK）與「📡 電子中游-網通」（5388 中磊、5353 台林、3596 智易、3704 合勤控、6263 普萊德、3558 神準），以唯讀 GET /api/batch 載入原本的訊號卡，不寫雲端自選群組；RS 主流多空雷達「資服資安」主題補齊上述 6 檔資服股，並新增「網通」主題收錄上述 6 檔網通股；其他交易邏輯完全不變
 # v7.21：補齊「🎯 RS 主流多空雷達」16 大細分主題中 'PCB/CCL/ABF' 清單（16→29 檔），新增 2316 楠梓電、3715 定穎投控、8155 博智、2355 敬鵬、8039 台虹、6153 嘉聯益、5349 先豐、6278 台表科、5469 瀚宇博、5439 高技、4927 泰鼎-KY、6672 騰輝電子-KY、8021 尖點，避免中小型 PCB 起爆股被歸到官方大類「電子零組件業」而看不出 PCB 族群發動；100% 保留 v7.20 逆勢試單通道與所有既有功能
@@ -2257,13 +2278,84 @@ button.rs-heat-pill.short.active{background:rgba(48,209,88,.38);color:#fff;borde
 .sir-div{margin:12px 12px 2px;font-size:12.5px;color:#7aa8d0;border-top:1px dashed #24507e;padding-top:8px;}
 @media (max-width:560px){.sir-grid{grid-template-columns:repeat(2,1fr);}.sir-cline{font-size:14px;}.sir-t{font-size:12px;}}
 
+/* v7.26：✅ 全市場買訊總表 & 通用篩選列 */
+.bt-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+.bt-fbtn{padding:5px 10px;border-radius:16px;border:1px solid #2a4665;background:#102235;color:#cbd5e1;font-size:12px;font-weight:700;cursor:pointer}
+.bt-fbtn.on{background:#1d4ed8;border-color:#60a5fa;color:#fff}
+.bt-sort{padding:5px 8px;border-radius:8px;border:1px solid #2a4665;background:#0d1b2a;color:#e6eef7;font-size:12px}
+.bt-tag{display:inline-block;padding:1px 6px;border-radius:10px;font-size:11px;font-weight:700;margin:1px 2px 1px 0;white-space:nowrap}
+.bt-tag.main{background:#7c2d12;color:#fed7aa;border:1px solid #ea580c}
+.bt-tag.solo{background:#1e293b;color:#cbd5e1;border:1px solid #475569}
+.bt-tag.new{background:#991b1b;color:#fecaca;border:1px solid #ef4444}
+.bt-tag.hot{background:#78350f;color:#fde68a;border:1px solid #f59e0b}
+.bt-tag.watch{background:#1e3a8a;color:#bfdbfe;border:1px solid #3b82f6}
+.bt-tag.reb{background:#064e3b;color:#a7f3d0;border:1px solid #10b981}
+.bt-tag.stale{background:#3f3f46;color:#d4d4d8;border:1px solid #71717a}
+.bt-banner{border-radius:12px;padding:12px 14px;margin:8px 0;border:1px solid #284664;background:#0f2134}
+.bt-banner.bull{border-color:#22c55e;background:#0d281c}
+.bt-banner.mid{border-color:#eab308;background:#27220d}
+.bt-banner.weak{border-color:#f97316;background:#2a170d}
+.bt-banner.bear{border-color:#ef4444;background:#2a1014}
+/* v7.25：🔥 族群同步點火雷達 & 🚦 姍姊期貨多空燈 */
+.ign-banner{background:linear-gradient(135deg,#1d1428,#101d30);border:1px solid #4c2d6e;border-radius:12px;padding:12px 14px;margin:8px 0}
+.ign-card{background:#111c2b;border:1px solid #243850;border-radius:12px;padding:12px 14px;margin:10px 0}
+.ign-card.first{border-color:#f97316;box-shadow:0 0 0 1px rgba(249,115,22,.22)}
+.ign-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.ign-th{font-size:15.5px;font-weight:800;color:#f1f5f9}
+.ign-tag{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:800}
+.ign-tag-first{background:rgba(249,115,22,.22);color:#fb923c;border:1px solid #f97316}
+.ign-tag-streak{background:rgba(239,68,68,.2);color:#fca5a5;border:1px solid #ef4444}
+.ign-tag-re{background:rgba(234,179,8,.18);color:#fde047;border:1px solid #ca8a04}
+.ign-meta{font-size:12.5px;color:#9cc2e6;display:flex;flex-wrap:wrap;gap:12px;margin-bottom:8px}
+.fl-banner{border-radius:12px;padding:14px 16px;margin:8px 0;border:1px solid #2a4058}
+.fl-banner.bull{background:linear-gradient(135deg,#2a1216,#161c28);border-color:#ef4444}
+.fl-banner.bear{background:linear-gradient(135deg,#0f2419,#111d2b);border-color:#22c55e}
+.fl-banner.neutral{background:linear-gradient(135deg,#232012,#121c2a);border-color:#eab308}
+.fl-title{font-size:17px;font-weight:800;color:#f8fafc}
+.fl-rule{margin-top:6px;font-size:13px;color:#dbeafe;line-height:1.55}
+.fl-kv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin:10px 0}
+.fl-kv{background:#0f1926;border:1px solid #21344a;border-radius:10px;padding:10px 12px}
+.fl-kv-l{font-size:11.5px;color:#8aa7c4}
+.fl-kv-v{font-size:16px;font-weight:800;color:#f1f5f9;margin-top:2px}
+.fl-kv-s{font-size:11.5px;color:#9fb6cc;margin-top:2px}
+.fl-sym-bar{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
+.fl-sym-btn{background:#132032;color:#b8d0e8;border:1px solid #27405c;border-radius:8px;padding:6px 12px;font-size:12.5px;cursor:pointer}
+.fl-sym-btn.on{background:#1d4ed8;color:#fff;border-color:#60a5fa;font-weight:700}
+/* v7.24：🔄 空頭跌深反彈・前主流回歸通道 */
+.reb-banner{margin:8px 0 10px;padding:12px 14px;border-radius:12px;border:1px solid #24507e;background:#0e1c30;color:#dbe7f3;}
+.reb-banner.on{border-color:#22c55e;background:linear-gradient(135deg,#0d261c,#0e1c30);}
+.reb-banner.wait{border-color:#f59e0b;background:linear-gradient(135deg,#261e0d,#0e1c30);}
+.reb-btop{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;}
+.reb-light{font-size:16px;font-weight:800;color:#fff;}
+.reb-bg-badge{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:#1e3a5f;color:#cfe3f7;}
+.reb-bg-badge.deep{background:#5c1d28;color:#ffd1d9;border:1px solid #f43f5e;}
+.reb-conds{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;font-size:12px;}
+.reb-cond{padding:3px 8px;border-radius:8px;background:#13243a;color:#8fa9c4;border:1px solid #1e3a5f;}
+.reb-cond.hit{background:#123824;color:#86efac;border-color:#22c55e;font-weight:700;}
+.reb-mantra{margin:8px 0 10px;padding:10px 12px;border-radius:10px;background:#10243c;border-left:4px solid #38bdf8;font-size:13px;font-weight:700;color:#e6f4ff;line-height:1.6;}
+.reb-filters{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;}
+.reb-fbtn{padding:5px 10px;border-radius:999px;border:1px solid #24507e;background:#0e1c30;color:#bcd0e4;font-size:12px;font-weight:700;cursor:pointer;}
+.reb-fbtn.on{background:#1d4e7a;border-color:#38bdf8;color:#fff;}
+.reb-lvl{display:inline-block;padding:2px 7px;border-radius:6px;font-size:11.5px;font-weight:800;white-space:nowrap;}
+.reb-lvl-ext{background:#7f1d1d;color:#fecaca;border:1px solid #ef4444;}
+.reb-lvl-deep{background:#7c2d12;color:#fed7aa;border:1px solid #f97316;}
+.reb-lvl-norm{background:#1e293b;color:#cbd5e1;border:1px solid #475569;}
+.reb-st{display:inline-block;padding:2px 7px;border-radius:6px;font-size:11.5px;font-weight:700;white-space:nowrap;}
+.reb-st-go{background:#14532d;color:#86efac;border:1px solid #22c55e;}
+.reb-st-lock{background:#581c87;color:#e9d5ff;border:1px solid #a855f7;}
+.reb-st-dip{background:#78350f;color:#fde68a;border:1px solid #f59e0b;}
+.reb-st-hold{background:#1e3a5f;color:#bae6fd;border:1px solid #38bdf8;}
+.reb-st-wait{background:#1e293b;color:#cbd5e1;border:1px solid #475569;}
+.reb-prot-pill{display:inline-block;margin-top:3px;padding:2px 6px;border-radius:6px;background:#102a43;border:1px solid #38bdf8;color:#7dd3fc;font-size:10.5px;font-weight:700;white-space:nowrap;}
+.reb-pcb-tag{display:inline-block;margin-left:3px;padding:1px 5px;border-radius:5px;background:#172554;color:#93c5fd;font-size:10px;font-weight:700;}
+
 </style>
 </head>
 <body>
 
 <div class="hdr">
   <div class="hdr-top">
-    <div class="logo">天天STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.23</span></div>
+    <div class="logo">天天STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.26</span></div>
     <div class="hdr-btns" id="trackBtns">
       <button class="hbtn" onclick="toggleSigHelp()">❔ 說明</button>
       <button class="hbtn" id="btnLoad" onclick="loadCloud()">⬇ 載雲端</button>
@@ -5519,15 +5611,14 @@ function dashMini(s){
 function longPickScore(s){
   if(!s || !s.daily) return null;
   const d=s.daily.action;
+  // v7.26：只留核心門檻（寶塔買進/持有＋站上10MA），其餘排除條件改為標籤，不再刪除
+  const ma10 = s.ma10d!=null ? s.ma10d : s.ma10;
+  if(d!=='買進' && d!=='持有') return null;
+  if(ma10 && s.price < ma10) return null;
   const bull = s.ma5&&s.ma20&&s.ma60d && s.price>s.ma5 && s.ma5>s.ma20 && s.ma20>s.ma60d;
   const bear = s.ma5&&s.ma20&&s.ma60d && s.price<s.ma5 && s.ma5<s.ma20 && s.ma20<s.ma60d;
-  if(bear) return null;            // 空頭排列不做多
-  if(s.new_low_10) return null;    // 創新低不做多
-  if(d==='賣出') return null;      // 日賣出不做多
-  // v7.7：今日大跌摜破 → 這是「跌破支撐」不是「回踩支撐」，不是買點，排除（修正會推跌停股的瑕疵）
   const chg = s.prev_price ? (s.price-s.prev_price)/s.prev_price*100 : 0;
-  if(chg <= -3) return null;
-  // 「撐住」判斷：股價要站在均線上方或僅微幅下方，才算回踩不破；跌破均線下方＝摜破，不給分
+  // 「撐住」判斷：股價要站在均線上方或僅微幅下方，才算回踩不破
   const holds=(m)=> m && s.price>=m*0.985;
   let sc=0; const why=[];
   // 結構（強勢加分）
@@ -5549,6 +5640,10 @@ function longPickScore(s){
   if(bb.indexOf('上軌')>=0){ sc-=12; why.push('貼上軌過熱'); }
   // 當日帶量發動（加分，不主導）
   if(s.vol_ratio && s.vol_ratio>=1.5 && chg>=5){ sc+=8; why.push('帶量發動'); }
+  if(bear) why.push('⚠空頭排列');
+  if(s.new_low_10) why.push('⚠近10日低');
+  if(chg <= -3) why.push('⚠今日回檔'+chg.toFixed(1)+'%');
+  if(s.ma20 && (s.price/s.ma20-1)*100 > 15) why.push('🔥過熱等拉回10MA');
   return {score:sc, why:why};
 }
 function shortPickScore(s){
@@ -5583,12 +5678,12 @@ function topPicks(){
   }));
   const longs=[], shorts=[];
   all.forEach(s=>{
-    const L=longPickScore(s);  if(L && L.score>=35) longs.push({s:s,score:L.score,why:L.why});
-    const S=shortPickScore(s); if(S && S.score>=35) shorts.push({s:s,score:S.score,why:S.why});
+    const L=longPickScore(s);  if(L) longs.push({s:s,score:L.score,why:L.why});
+    const S=shortPickScore(s); if(S && S.score>=35 && !isReboundProtected(s.id)) shorts.push({s:s,score:S.score,why:S.why});
   });
-  longs.sort((a,b)=>b.score-a.score);
+  longs.sort((a,b)=>((b.s.daily&&b.s.daily.action==='買進'?1:0)-(a.s.daily&&a.s.daily.action==='買進'?1:0))||(b.score-a.score));
   shorts.sort((a,b)=>b.score-a.score);
-  return {longs:longs.slice(0,5), shorts:shorts.slice(0,5)};
+  return {longs:longs, shorts:shorts};
 }
 function pickRow(p){
   const s=p.s, d=s.daily||{}, w=s.weekly||{};
@@ -5938,9 +6033,9 @@ function rptTmr(){
 
 // ════════ v7.8：今日漲幅／跌幅前50 ＋ 精選 3+5（多空都列）════════
 let xtab=null;  // null＝自選群組；'up'／'down'／'picks'＝v7.8 新分頁
-const XTABS=[['rs','🎯 RS主流多空雷達'],['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5'],['dbl','🦶 雙腳候選清單'],['shan','📐 姍姊布林'],['si','🧩 軟體-系統整合'],['nc','📡 電子中游-網通']];  // v7.22：兩大主流內建分頁  // v7.15：新增RS主流多空雷達
+const XTABS=[['buytable','✅ 全市場買訊總表'],['rs','🎯 RS主流多空雷達'],['ignition','🔥 族群同步點火'],['rebound','🔄 跌深反彈候選'],['futlight','🚦 姍姊期貨多空燈'],['shan','📐 姍姊布林'],['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5'],['dbl','🦶 雙腳候選清單'],['si','🧩 軟體-系統整合'],['nc','📡 電子中游-網通']];  // v7.26：新增全市場買訊總表為首要分頁
 function xsw(t){ xtab=t; renderTabs(); renderX(); window.scrollTo(0,0); }
-function renderX(){ if(xtab==='rs') renderRsRadar(); else if(xtab==='picks') renderPicks(); else if(xtab==='dbl') renderDbl(); else if(xtab==='shan') renderShan(); else if(THLIST[xtab]) renderThemeList(xtab); else renderMovers(xtab); }  // v7.22
+function renderX(){ if(xtab==='buytable') renderBuyTable(); else if(xtab==='rs') renderRsRadar(); else if(xtab==='ignition') renderIgnitionRadar(); else if(xtab==='rebound') renderReboundRadar(); else if(xtab==='futlight') renderFuturesLight(); else if(xtab==='picks') renderPicks(); else if(xtab==='dbl') renderDbl(); else if(xtab==='shan') renderShan(); else if(THLIST[xtab]) renderThemeList(xtab); else renderMovers(xtab); }  // v7.26
 
 // ── 漲跌幅前50 ──
 const MOV={up:null,down:null}, MOVLOAD={up:false,down:false}, MOVCARD={};
@@ -6200,25 +6295,38 @@ function pkTry(side,style,x,e){
     const c=L.filter(lv=>lv[0]<e && (e-lv[0])/e>=mind && (e-lv[0])/e<=maxd && !(style==='波段' && x.ma20<e && lv[0]>x.ma20*0.999)).sort((a,b)=>b[0]-a[0]);
     const pref=style==='波段'?c.filter(lv=>Math.abs(lv[0]-x.ma60)/x.ma60<0.003):[];
     stop=(pref.length?pref:c)[0];
-    if(!stop) return {ok:false,reason:'停損距離>12%或無結構支撐，不採用'};
+    let stopNote='';
+    if(!stop){
+      const s10=(x.ma10 && x.ma10<e)?x.ma10:0, s7=e*0.93;
+      const sv=Math.max(s10, s7);
+      stop=[sv, (s10>=s7?'10MA（備援）':'−7%硬停損（備援）')];
+      stopNote='停損改採10MA/−7%較近';
+    }
     tgt=style==='短線'?e*(1+PK.SHORT_TGT):Math.max(e*(1+PK.SWING_TGT),x.wave_hi||0);
     blocker=L.filter(lv=>lv[0]>e*1.01&&lv[0]<tgt).sort((a,b)=>a[0]-b[0])[0];
     reward=(blocker?blocker[0]:tgt)-e; risk=e-stop[0];
     if(style==='波段'&&x.ma20<e) red=x.ma20;
+    const rr=risk>0?reward/risk:0, dist=risk/e;
+    const cap=dist?Math.min(PK.RISK/dist, style==='短線'?PK.CAP_S:PK.CAP_W):0;
+    const rrNote=rr>=PK.MIN_RR?'':(blocker?'目標前有'+blocker[1]+' '+pkF(blocker[0])+'擋著，風報比 '+rr.toFixed(1)+'<2（僅標示）':'風報比 '+rr.toFixed(1)+'<2（僅標示）');
+    return {ok:true,rr_pass:rr>=PK.MIN_RR,entry:e,target:tgt,stop:stop[0],basis:stop[1],rr:rr,blocker:blocker||null,dist:dist,cap:cap,red:red,
+      reason:[stopNote,rrNote].filter(Boolean).join('；')};
   } else {
     const c=L.filter(lv=>lv[0]>e && (lv[0]-e)/e>=mind && (lv[0]-e)/e<=maxd && !(style==='波段' && x.ma20>e && lv[0]<x.ma20*1.001)).sort((a,b)=>a[0]-b[0]);
     const pref=style==='波段'?c.filter(lv=>Math.abs(lv[0]-x.ma60)/x.ma60<0.003):[];
     stop=(pref.length?pref:c)[0];
-    if(!stop) return {ok:false,reason:'停損距離>12%或無結構壓力，不採用'};
+    let stopNote='';
+    if(!stop){ stop=[e*1.07,'+7%硬停損（備援）']; stopNote='停損改採+7%硬停損'; }
     tgt=style==='短線'?e*(1-PK.SHORT_TGT):Math.min(e*(1-PK.SWING_TGT),x.wave_lo||1e12);
     blocker=L.filter(lv=>lv[0]<e*0.99&&lv[0]>tgt).sort((a,b)=>b[0]-a[0])[0];
     reward=e-(blocker?blocker[0]:tgt); risk=stop[0]-e;
     if(style==='波段'&&x.ma20>e) red=x.ma20;
+    const rr=risk>0?reward/risk:0, dist=risk/e;
+    const cap=dist?Math.min(PK.RISK/dist, style==='短線'?PK.CAP_S:PK.CAP_W):0;
+    const rrNote=rr>=PK.MIN_RR?'':(blocker?'目標前有'+blocker[1]+' '+pkF(blocker[0])+'擋著，風報比 '+rr.toFixed(1)+'<2（僅標示）':'風報比 '+rr.toFixed(1)+'<2（僅標示）');
+    return {ok:true,rr_pass:rr>=PK.MIN_RR,entry:e,target:tgt,stop:stop[0],basis:stop[1],rr:rr,blocker:blocker||null,dist:dist,cap:cap,red:red,
+      reason:[stopNote,rrNote].filter(Boolean).join('；')};
   }
-  const rr=risk>0?reward/risk:0, dist=risk/e;
-  const cap=dist?Math.min(PK.RISK/dist, style==='短線'?PK.CAP_S:PK.CAP_W):0;
-  return {ok:rr>=PK.MIN_RR,entry:e,target:tgt,stop:stop[0],basis:stop[1],rr:rr,blocker:blocker||null,dist:dist,cap:cap,red:red,
-    reason:rr>=PK.MIN_RR?'':(blocker?'目標前有'+blocker[1]+' '+pkF(blocker[0])+'擋著，風報比 '+rr.toFixed(1)+'<2':'風報比 '+rr.toFixed(1)+'<2')};
 }
 function pkEntries(side,style,x,eNow,allowNow){
   const L=pkLevels(x).filter(lv=>!pkMinor(lv,style));
@@ -6235,24 +6343,30 @@ function pkPlan(side,style,x,ents){
 }
 // 預篩（只用批次資料），找出要抓五段式的候選
 function pkPre(xs,gscore,main){
+  // v7.26：全面減法——只留「寶塔買進/持有＋站上10MA」，主流/週線/月季線/口訣/乖離/%B 全部改為標籤
   const C={ls:[],lw:[],ss:[],sw:[],watch:[]};
   xs.forEach(x=>{
     const rh=pkRhyme(x), inMain=main.includes(x.grp), weak=(gscore[x.grp]!=null&&gscore[x.grp]<=35);
-    if(inMain){
-      const fresh=(x.d==='買進'&&x.dd<=3)||rh.breakout;
-      if(fresh&&x.w!=='賣出'&&x.price>=x.ma20&&x.m20up&&x.price>=x.ma60&&rh.bull&&!rh.bear&&!rh.hot&&((x.b10<=8&&x.b20<=10&&x.bbp<95)||rh.breakout)) C.ls.push(x);
-      if((x.w==='買進'||x.w==='持有')&&x.ma20>x.ma60&&x.m20up&&x.m60up&&x.price>x.ma60&&x.d!=='賣出'&&!rh.bear&&!rh.hot&&x.b20>=-2&&x.b20<=8) C.lw.push(x);
-      if(x.price>x.ma20&&x.ma20>x.ma60&&x.m20up&&(x.w==='買進'||x.w==='持有')&&(x.b20>8||x.b10>8||rh.hot||rh.extended)) C.watch.push(x);
+    const coreLong=(x.d==='買進'||x.d==='持有') && (!x.ma10 || x.price>=x.ma10);
+    x.v726_tags=[];
+    if(inMain) x.v726_tags.push('主流'); else x.v726_tags.push('單兵');
+    if(x.stale_date) x.v726_tags.push('資料較舊('+x.stale_date+')');
+    if(x.b20>15) x.v726_tags.push('過熱，等拉回10MA');
+    if(x.bbp>=95) x.v726_tags.push('%B≥95');
+    if(x.w==='賣出') x.v726_tags.push('週線賣出');
+    if(x.ma20 && x.price<x.ma20) x.v726_tags.push('月線下');
+    if(coreLong){
+      if(x.d==='買進' || rh.breakout) C.ls.push(x);
+      else C.lw.push(x);
     }
-    if(weak&&!rh.bull){
+    if(weak&&!rh.bull&&!isReboundProtected(x.id)){
       const sc=(100-gscore[x.grp])-1.5*x.rs20+(rh.bear?10:0);
       if(x.price<x.ma20&&!x.m20up&&x.price<x.ma60&&(x.d==='賣出'||x.d==='空手')) C.ss.push([sc,x]);
       if(x.w==='賣出'&&!x.m60up&&x.price<x.ma60&&x.ma20<x.ma60) C.sw.push([sc,x]);
     }
   });
-  C.ss=C.ss.sort((a,b)=>b[0]-a[0]).slice(0,12).map(v=>v[1]);
-  C.sw=C.sw.sort((a,b)=>b[0]-a[0]).slice(0,12).map(v=>v[1]);
-  C.watch=C.watch.sort((a,b)=>(gscore[b.grp]+b.rs20)-(gscore[a.grp]+a.rs20)).slice(0,10);
+  C.ss=C.ss.sort((a,b)=>b[0]-a[0]).map(v=>v[1]);
+  C.sw=C.sw.sort((a,b)=>b[0]-a[0]).map(v=>v[1]);
   return C;
 }
 async function pkFetchFive(ids){
@@ -6275,16 +6389,16 @@ async function pkFetchFive(ids){
 let PKX={};
 // 名額：同時最多 5 筆、總風險 ≤10%（現價可進優先，其次依排名）；部位＝上限×大盤係數
 function pkSlots(picks,reg){
+  // v7.26：大盤偏空時不再擋多方（名額=0），改為調整建議小倉位；取消 5 筆名額上限
   let slots=0, riskSum=0;
   picks.forEach(r=>{
-    const longBlocked=r.side==='多' && ((r.style==='短線'&&reg.nLS===0)||(r.style==='波段'&&reg.nLW===0));
-    const fac=r.side==='空'?reg.shortSize:(reg.size||0);
-    r.pos=longBlocked?0:r.cap*fac; r.risk=r.pos*r.dist; r.blocked=longBlocked;
+    const weakMkt=r.side==='多' && ((r.style==='短線'&&reg.nLS===0)||(r.style==='波段'&&reg.nLW===0));
+    const fac=r.side==='空'?(reg.shortSize||0.2):(weakMkt?0.2:(reg.size||0.5));
+    r.pos=r.cap*fac; r.risk=r.pos*r.dist; r.blocked=false; r.weakMkt=weakMkt;
   });
-  picks.slice().sort((a,b)=>((b.status==='現價可進')-(a.status==='現價可進'))||(b.rank-a.rank)).forEach(r=>{
-    if(r.blocked){ r.slot='大盤未放行（預演）'; return; }
-    if(slots<PK.MAX_POS && riskSum+r.risk<=PK.MAX_RISK+1e-9){ slots++; riskSum+=r.risk; r.slot='名額 '+slots+'/5'; }
-    else r.slot='超出名額（備選）';
+  picks.slice().sort((a,b)=>((b.x&&b.x.d==='買進'?1:0)-(a.x&&a.x.d==='買進'?1:0))||(b.rank-a.rank)).forEach(r=>{
+    slots++; riskSum+=r.risk;
+    r.slot=r.weakMkt?'大盤偏弱：小倉（建議 15%～20%）':'建議倉位 '+(r.pos*100).toFixed(0)+'%';
   });
   return {slots:slots,riskSum:riskSum};
 }
@@ -6300,17 +6414,20 @@ async function runPicks(){
   const T=all.reduce((a,s)=>String(s.data_date||'')>a?String(s.data_date||''):a,'');
   const xs=[]; PKX={};
   all.forEach(s=>{
-    if(String(s.data_date||'')!==T || /^00/.test(s.id)) return;
+    if(/^00/.test(s.id)) return;
     const x=pkFeat(s);
+    // v7.26：資料日不是最新不刪除，改標「資料較舊（日期）」
+    x.stale_date=(T && String(s.data_date||'')!==T)?String(s.data_date||'未知'):'';
     const sec=groups.filter(g=>!PK_MIXED.includes(g.name) && g.name.indexOf('自選群組')!==0 && (g.stocks||[]).some(t=>t.id===s.id)).map(g=>g.name);
     x.grp=sec.length?sec[0]:((INDMAP&&INDMAP[s.id])||'未分類');
     xs.push(x); PKX[x.id]=x;
   });
   const by={}; xs.forEach(x=>{ (by[x.grp]=by[x.grp]||[]).push(x); });
-  const G={}; Object.keys(by).forEach(k=>{ if(by[k].length>=PK.MIN_GROUP && k!=='未分類') G[k]=pkGroupStat(by[k]); });
+  // v7.26：取消族群 ≥4 檔與僅取前 2 族群限制，全部族群計分當標籤
+  const G={}; Object.keys(by).forEach(k=>{ if(by[k].length>=1 && k!=='未分類') G[k]=pkGroupStat(by[k]); });
   const ranked=pkScoreGroups(G), gscore={}; ranked.forEach(([k,g])=>gscore[k]=g.score);
   const reg=pkRegime();
-  const main=ranked.filter(v=>v[1].tag==='主流').slice(0,2).map(v=>v[0]);
+  const main=ranked.filter(v=>v[1].tag==='主流').map(v=>v[0]);
   const C=pkPre(xs,gscore,main);
   const ids=[...new Set([].concat(C.ls,C.lw,C.ss,C.sw,C.watch).map(x=>x.id))];
   PKMSG='抓候選股五段式 0/'+ids.length+'…'; renderPicks();
@@ -6321,17 +6438,18 @@ async function runPicks(){
     return Object.assign({x:x,side:side,style:style,away:Math.abs(p.entry-x.price)/x.price},p,extra||{});
   };
   const used=new Set();
-  const take=(arr,n,lab)=>{ arr.sort((a,b)=>b.rank-a.rank); let k=0;
+  // v7.26：取消 3+5 檔數上限與進場價 >8% 刪除（改標示），且不再用口訣／過熱刪除
+  const take=(arr,n,lab)=>{ arr.sort((a,b)=>((b.x&&b.x.d==='買進'?1:0)-(a.x&&a.x.d==='買進'?1:0))||(b.rank-a.rank));
     arr.forEach(r=>{ if(used.has(r.x.id)) return;
-      if(r.away>PK.ENTRY_MAX){ watch.push(Object.assign(r,{why2:'進場價離現價 '+(r.away*100).toFixed(1)+'%（>8%）'})); used.add(r.x.id); return; }
-      if(k<n){ picks.push(r); used.add(r.x.id); k++; } }); };
-  // 多方短線
-  const ls=[]; C.ls.forEach(x=>{ pkApplyFive(x,PKFIVE[x.id]); x.rh=pkRhyme(x); if(!x.rh.bull||x.rh.bear||x.rh.hot) return;
-    const r=mk(x,'多','短線',pkEntries('多','短線',x,x.price,true)); if(r){ r.rank=gscore[x.grp]+2*x.rs20+10*Math.min(x.vr,3)-(r.status==='現價可進'?0:15); ls.push(r);} });
-  take(ls,3);
-  const lw=[]; C.lw.forEach(x=>{ pkApplyFive(x,PKFIVE[x.id]); x.rh=pkRhyme(x); if(!(x.wkenv==='續強'||x.wkenv==='')||x.rh.bear||x.rh.hot) return;
-    const r=mk(x,'多','波段',pkEntries('多','波段',x,x.price,true)); if(r){ r.rank=gscore[x.grp]+2*x.rs20+(x.wkenv==='續強'?10:0)-(r.status==='現價可進'?0:15); lw.push(r);} });
-  take(lw,5);
+      if(r.away>PK.ENTRY_MAX) r.why2='進場價離現價 '+(r.away*100).toFixed(1)+'%（>8%，僅標示）';
+      picks.push(r); used.add(r.x.id); }); };
+  // 多方短線（新翻買進）
+  const ls=[]; C.ls.forEach(x=>{ pkApplyFive(x,PKFIVE[x.id]); x.rh=pkRhyme(x);
+    const r=mk(x,'多','短線',pkEntries('多','短線',x,x.price,true)); if(r){ r.rank=(gscore[x.grp]||50)+2*x.rs20+10*Math.min(x.vr,3)-(r.status==='現價可進'?0:15); ls.push(r);} });
+  take(ls,999);
+  const lw=[]; C.lw.forEach(x=>{ pkApplyFive(x,PKFIVE[x.id]); x.rh=pkRhyme(x);
+    const r=mk(x,'多','波段',pkEntries('多','波段',x,x.price,true)); if(r){ r.rank=(gscore[x.grp]||50)+2*x.rs20+(x.wkenv==='續強'?10:0)-(r.status==='現價可進'?0:15); lw.push(r);} });
+  take(lw,999);
   // 空方：大盤有超跌警示 → 不追空，只給等反彈進場價
   const shortEnt=(x,style)=>{
     const low=x.rh.lvl==='低位', e=x.price;
@@ -6567,6 +6685,139 @@ function rsMa20RiskBadge(dist){
   if(n<=20) return '<span class="rs-risk mid">留意乖離</span>';
   return '<span class="rs-risk high">乖離大・等拉回</span>';
 }
+// ════════ v7.26：✅ 全市場買訊總表（唯讀 GET /api/market-buy-table）＋ 通用篩選工具 ════════
+let BT=null, BTBUSY=false, BTMSG='', BTPROG={done:0,total:0,elapsed:0,stage:''};
+let BT_FILT='ALL', BT_SORT='first', RS_FILT='ALL', RS_SORT='first';
+function getWatchSet(){
+  const s=new Set();
+  (groups||[]).forEach(g=>(g.stocks||[]).forEach(x=>{ if(x&&x.id) s.add(String(x.id).trim()); }));
+  return s;
+}
+function matchCommonFilter(r, filt, wset){
+  if(!filt || filt==='ALL') return true;
+  if(filt==='main') return !!(r.is_mainstream || r.pick_source==='theme' || (r.theme_rank && r.theme_rank.indexOf('主流')===0));
+  if(filt==='first') return !!(r.is_first_breakout || r.tower_action==='新翻買進' || Number(r.breakout_streak||0)===1);
+  if(filt==='rebound') return !!(r.is_rebound || r.rebound_candidate || isReboundProtected(r.id));
+  if(filt==='watch') return wset.has(String(r.id||'').trim());
+  if(filt==='hot') return !!(r.is_overheat || (r.dist_ma20_pct!=null && Number(r.dist_ma20_pct)>15));
+  return true;
+}
+function sortCommonRows(rows, sortKey){
+  const arr=(rows||[]).slice();
+  if(sortKey==='rs') arr.sort((a,b)=>(Number(b.rs||0)-Number(a.rs||0)));
+  else if(sortKey==='chg') arr.sort((a,b)=>(Number(b.chg_pct||0)-Number(a.chg_pct||0)));
+  else if(sortKey==='ma20') arr.sort((a,b)=>(Number(a.dist_ma20_pct||0)-Number(b.dist_ma20_pct||0)));
+  else if(sortKey==='vr') arr.sort((a,b)=>(Number(b.vol_ratio||b.vol_ratio_5d||0)-Number(a.vol_ratio||a.vol_ratio_5d||0)));
+  else if(sortKey==='turn') arr.sort((a,b)=>(Number(b.today_turnover_yi||b.turnover_yi||0)-Number(a.today_turnover_yi||a.turnover_yi||0)));
+  else {
+    arr.sort((a,b)=>{
+      const fa=(a.is_first_breakout||a.tower_action==='新翻買進'||Number(a.breakout_streak||0)===1)?1:0;
+      const fb=(b.is_first_breakout||b.tower_action==='新翻買進'||Number(b.breakout_streak||0)===1)?1:0;
+      if(fb!==fa) return fb-fa;
+      return Number(b.rs||b.chg_pct||0)-Number(a.rs||a.chg_pct||0);
+    });
+  }
+  return arr;
+}
+function setBtFilt(f){ BT_FILT=f; renderBuyTable(); }
+function setBtSort(s){ BT_SORT=s; renderBuyTable(); }
+function setRsFilt(f){ RS_FILT=f; renderRsRadar(); }
+function setRsSort(s){ RS_SORT=s; renderRsRadar(); }
+async function loadBuyTable(refresh){
+  if(BTBUSY) return;
+  BTBUSY=true; BTMSG=refresh?'啟動全市場買訊掃描…':'讀取全市場買訊總表…';
+  BTPROG={done:0,total:0,elapsed:0,stage:''};
+  if(xtab==='buytable') renderBuyTable();
+  const url='/api/market-buy-table'+(refresh?'?refresh=1':'');
+  try{
+    if(typeof wakeServer==='function'){ try{ await wakeServer(); }catch(e){} }
+    for(let i=0;i<120;i++){
+      const r=await fetch(i===0?url:'/api/market-buy-table',{signal:AbortSignal.timeout(30000)});
+      const j=await r.json();
+      if(j.state==='running'){
+        BTPROG={done:j.done||0,total:j.total||0,elapsed:j.elapsed||0,stage:j.stage||'掃描全市場日線中…'};
+        BTMSG=BTPROG.stage+(BTPROG.total?(' '+BTPROG.done+'/'+BTPROG.total):'')+(BTPROG.elapsed?('（已 '+BTPROG.elapsed+' 秒）'):'');
+        if(xtab==='buytable') renderBuyTable();
+        await new Promise(rs=>setTimeout(rs,2500));
+        continue;
+      }
+      BT=j; break;
+    }
+  }catch(e){ BT={ok:false,error:'讀取失敗：'+(e&&e.message?e.message:e)}; }
+  BTBUSY=false; BTMSG='';
+  if(xtab==='buytable') renderBuyTable();
+  if(DEC_VIEW==='decide') renderDecide();
+}
+function renderBuyTable(){
+  const m=document.getElementById('main'); if(!m) return;
+  if(!BT && !BTBUSY){ loadBuyTable(false); return; }
+  let h='<div class="grp-bar"><div class="x-title">✅ 全市場買訊總表 <span class="rs-badge" style="margin-left:4px">v7.26 三條核心門檻</span></div>'
+    +'<button class="scan-btn" onclick="BT=null;loadBuyTable(true)"'+(BTBUSY?' disabled':'')+'>'+(BTBUSY?'掃描中…':'↻ 重新掃描')+'</button></div>';
+  if(BTBUSY || !BT){
+    const P=BTPROG||{}, pct=(P.total>0)?Math.min(100,Math.round(P.done/P.total*100)):0;
+    m.innerHTML=h+'<div class="rs-prog"><div class="rs-prog-t">'+decEsc(BTMSG||'載入中…')+'</div>'
+      +'<div class="rs-prog-bar"><div class="rs-prog-fill" style="width:'+pct+'%"></div></div>'
+      +'<div class="rs-prog-sub">'+(P.total>0?('進度 '+pct+'%｜'):'')+'全市場背景掃描中（共用 30 分鐘快取），畫面自動更新不逾時</div></div>';
+    return;
+  }
+  const D=BT;
+  if(!D.ok){ m.innerHTML=h+'<div class="empty">'+decEsc(D.error||'掃描失敗')+'</div>'; return; }
+  const M=D.market||{}, st=D.stats||{};
+  const allRows=D.rows||[];
+  const wset=getWatchSet();
+  h+='<div class="bt-banner '+(M.banner_cls||'mid')+'">'
+    +'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;align-items:center">'
+    +'<div style="font-size:15px;font-weight:800;color:#f8fafc">'+decEsc(M.light_label||'—')+'</div>'
+    +'<span class="rs-badge">資料日 '+decEsc(D.data_date||'—')+'</span></div>'
+    +'<div style="margin-top:6px;font-size:12.5px;color:#dbeafe"><b>建議總倉位：'+decEsc(M.suggested_position||'—')+'</b>｜加權 '+rsFmt(M.close)+'（'+rsPct(M.chg_pct)+'）｜寶塔：<b>'+decEsc(M.tower_status||'—')+'</b>｜DC20：'+(M.dc20_state===1?'🟢多':'🔴空')+'</div>'
+    +'<div style="margin-top:4px;font-size:11.5px;color:#9cc2e6">門檻：① 寶塔翻紅或持有 ② 收盤站上 10MA ③ 成交值 ≥ 3,000 萬｜出場紀律：收盤破 10MA／寶塔轉賣出／−7%｜共 <b>'+allRows.length+'</b> 檔（新翻買進 <b>'+(st.new_buy_count||0)+'</b>｜創20日高 <b>'+(st.nh20_count||0)+'</b>｜耗時 '+(st.elapsed_sec||0)+'s）</div>'
+    +'</div>';
+  const fDefs=[['ALL','全部 ('+allRows.length+')'],['main','🔥 主流'],['first','🆕 首日突破'],['rebound','🔄 跌深反彈'],['watch','⭐ 自選'],['hot','⚠ 過熱']];
+  h+='<div class="bt-bar">'
+    +fDefs.map(([k,l])=>'<button class="bt-fbtn'+(BT_FILT===k?' on':'')+'" onclick="setBtFilt(\\''+k+'\\')">'+l+'</button>').join('')
+    +'<select class="bt-sort" onchange="setBtSort(this.value)">'
+    +[['first','排序：首日突破優先→RS'],['rs','排序：RS 由高到低'],['chg','排序：漲幅% 由高到低'],['vr','排序：5日量比 由高到低'],['turn','排序：成交值 由高到低'],['ma20','排序：距MA20 由低到高']].map(([k,l])=>'<option value="'+k+'"'+(BT_SORT===k?' selected':'')+'>'+l+'</option>').join('')
+    +'</select></div>';
+  const rows=sortCommonRows(allRows.filter(r=>matchCommonFilter(r,BT_FILT,wset)), BT_SORT);
+  if(!rows.length){
+    h+='<div class="empty">此篩選條件下目前沒有符合標的。</div>';
+  } else {
+    h+='<div class="pk-wrap"><table class="pk-t" style="min-width:1180px"><tr>'
+      +'<th>#</th><th>代號</th><th>名稱</th><th>族群標籤</th><th>收盤</th><th>漲跌%</th>'
+      +'<th>寶塔狀態</th><th>創20日高</th><th>距MA20%</th><th>量比</th><th>成交值</th><th>RS</th>'
+      +'<th>標籤</th><th>隔日觸發價<br><small>前2日高/今日高</small></th><th>停損<br><small>10MA與−7%較近</small></th></tr>';
+    rows.forEach((r,i)=>{
+      const isW=wset.has(String(r.id));
+      let tgs='';
+      if(r.theme_rank && r.theme_rank.indexOf('主流')===0) tgs+='<span class="bt-tag main">'+decEsc(r.theme_rank)+'</span>';
+      else tgs+='<span class="bt-tag solo">單兵突破</span>';
+      if(r.is_first_breakout) tgs+='<span class="bt-tag new">🆕首日</span>';
+      if(r.is_overheat) tgs+='<span class="bt-tag hot">過熱</span>';
+      if(isW) tgs+='<span class="bt-tag watch">⭐自選</span>';
+      if(r.is_rebound || isReboundProtected(r.id)) tgs+='<span class="bt-tag reb">🔄跌深反彈</span>';
+      if(r.stale_date) tgs+='<span class="bt-tag stale">較舊'+decEsc(r.stale_date)+'</span>';
+      const nh=r.is_new_high_20?'<span style="color:#fb923c;font-weight:800">✅ 創高'+(r.breakout_streak>1?('('+r.breakout_streak+'天)'):'')+'</span>':'<span style="color:#94a3b8">未創高</span>';
+      h+='<tr><td>'+(i+1)+'</td><td class="dm-id">'+decEsc(r.id)+'</td>'
+        +'<td><b>'+decEsc(r.name)+'</b></td>'
+        +'<td><small>'+decEsc(r.sector)+'</small></td>'
+        +'<td><b>'+rsFmt(r.close)+'</b></td>'
+        +'<td class="'+rsChgCls(r.chg_pct)+'"><b>'+rsPct(r.chg_pct)+'</b></td>'
+        +'<td><b style="color:'+(r.tower_action==='新翻買進'?'#ff6b6b':'#ffd60a')+'">'+decEsc(r.tower_label)+'</b></td>'
+        +'<td>'+nh+'</td>'
+        +'<td>'+rsPct(r.dist_ma20_pct)+'<br>'+rsMa20RiskBadge(r.dist_ma20_pct)+'</td>'
+        +'<td'+(r.vol_ratio>=2?' style="color:#ffd60a;font-weight:800"':'')+'>'+rsFmt(r.vol_ratio,2)+'x</td>'
+        +'<td><b>'+rsFmt(r.today_turnover_yi,2)+'億</b><br><small>均'+rsFmt(r.avg_turnover_yi,2)+'億</small></td>'
+        +'<td class="'+rsChgCls(r.rs)+'"><b>'+rsPct(r.rs)+'</b></td>'
+        +'<td>'+tgs+'</td>'
+        +'<td><b style="color:#38bdf8">'+rsFmt(r.next_trigger)+'</b></td>'
+        +'<td><b style="color:#fb923c">'+rsFmt(r.stop_loss)+'</b><br><small>'+decEsc(r.stop_type||'')+'</small></td></tr>';
+    });
+    h+='</table></div>';
+  }
+  h+='<div class="x-note">v7.26 去蕪存菁總表：不刪股票、不設檔數上限、不因大盤偏弱判避開；風險由建議倉位與出場紀律（收盤破 10MA／寶塔轉賣出／−7%）控管。</div>';
+  m.innerHTML=h;
+}
+
 function renderRsTable(rows, mode){
   if(!rows || !rows.length){
     return '<div class="empty" style="padding:14px">'+(mode==='long'?'今日無符合「創 20 日新高」之多頭突破股':mode==='long_watch'?'今日無距離 20 日新高 3% 內之觀察股':mode==='short'?'今日無符合「爆量 ≥1.5x 破 20 日低」之放空股':'今日無接近 20 日低點之弱勢觀察股')+'</div>';
@@ -6604,8 +6855,9 @@ function renderRsTable(rows, mode){
     const distCell=isShort ? rsPct(r.dist_lo20_pct) : rsPct(r.dist_hi20_pct);
     const vrStyle=(r.vol_ratio>=1.5)?' style="color:#ffd60a;font-weight:800"':'';
     const turnNote='均 '+rsFmt(r.avg_turnover_yi,1)+'億'+(r.today_turnover_yi!=null?('｜今 '+rsFmt(r.today_turnover_yi,1)+'億'):'');
+    const rebTag=(r.rebound_candidate || isReboundProtected(r.id))?'<br><span class="reb-prot-pill">🔄 跌深反彈候選中，不列避開</span>':'';
     h+='<tr><td>'+(idx+1)+'</td><td class="dm-id">'+decEsc(r.id)+'</td>'
-      +'<td><b>'+decEsc(r.name)+'</b>'+streakTag+'</td>'
+      +'<td><b>'+decEsc(r.name)+'</b>'+streakTag+rebTag+'</td>'
       +'<td><small>'+decEsc(r.sector)+'</small>'+srcTag+'</td>'
       +'<td><b>'+rsFmt(r.close)+'</b><br><small>'+turnNote+'</small></td>'
       +'<td class="'+rsChgCls(r.chg_pct)+'"><b>'+rsPct(r.chg_pct)+'</b></td>'
@@ -6736,17 +6988,365 @@ function renderRsRadar(){
     +renderRsSecDrawer('heat')
     +'</div>';
 
-  h+='<div class="rs-sec-h long"><span>🔥 多頭主流優先前 5 強（創 20 日新高｜每族上限 3 檔）</span><span class="rs-badge">'+(reg==='bull'?'✅ 大盤開關允許做多':'⏸ 大盤非多頭・僅列觀察')+'</span></div>';
-  h+=renderRsTable(D.long_top5, 'long');
-  h+='<div class="rs-sec-h watch"><span>👀 接近 20 日新高觀察前 5 強（距突破 ≤ 3%）</span><span class="rs-badge">明日突破候選</span></div>';
+  const wset=getWatchSet();
+  const rsLongAll=D.long_top5||[];
+  const rsFDefs=[['ALL','全部 ('+rsLongAll.length+')'],['main','🔥 主流'],['first','🆕 首日突破'],['rebound','🔄 跌深反彈'],['watch','⭐ 自選'],['hot','⚠ 過熱']];
+  h+='<div class="bt-bar">'
+    +rsFDefs.map(([k,l])=>'<button class="bt-fbtn'+(RS_FILT===k?' on':'')+'" onclick="setRsFilt(\\''+k+'\\')">'+l+'</button>').join('')
+    +'<select class="bt-sort" onchange="setRsSort(this.value)">'
+    +[['first','排序：首日突破優先→RS'],['rs','排序：RS 由高到低'],['chg','排序：漲幅%'],['vr','排序：量比'],['ma20','排序：距MA20']].map(([k,l])=>'<option value="'+k+'"'+(RS_SORT===k?' selected':'')+'>'+l+'</option>').join('')
+    +'</select></div>';
+  const rsLongFiltered=sortCommonRows(rsLongAll.filter(r=>matchCommonFilter(r,RS_FILT,wset)), RS_SORT);
+  const posBadge=reg==='bull'?'✅ 大盤多頭・建議倉位 60%～80%':(reg==='short'?'🟠 大盤偏弱（結構空頭）・建議小倉 10%～20%':'🟡 大盤偏弱（回檔）・建議小倉 15%～30%');
+  h+='<div class="rs-sec-h long"><span>🔥 多頭買訊全名單（寶塔翻紅／持有＋站上 10MA＋流動性 ≥3,000萬｜共 '+rsLongFiltered.length+' 檔，不設上限）</span><span class="rs-badge">'+posBadge+'</span></div>';
+  h+=renderRsTable(rsLongFiltered, 'long');
+  h+='<div class="rs-sec-h watch"><span>👀 接近 20 日新高觀察（距突破 ≤ 3%｜共 '+(D.long_watch5||[]).length+' 檔）</span><span class="rs-badge">明日突破候選</span></div>';
   h+=renderRsTable(D.long_watch5, 'long_watch');
 
-  h+='<div class="rs-sec-h short"><span>🧊 空頭重災優先前 5 弱（爆量 ≥1.5x 破 20 日低｜每族上限 3 檔）</span><span class="rs-badge">'+(reg==='short'?'✅ 結構空頭・放空雷達開啟':'⏸ 非結構空頭・不放空')+'</span></div>';
+  h+='<div class="rs-sec-h short"><span>🧊 弱勢標示名單（爆量 ≥1.5x 破 20 日低｜跌深反彈候選已排除｜共 '+(D.short_top5||[]).length+' 檔）</span><span class="rs-badge">僅供弱勢標示（不寫避開）</span></div>';
   h+=renderRsTable(D.short_top5, 'short');
-  h+='<div class="rs-sec-h watch"><span>⚠️ 接近破底弱勢觀察前 5 弱（已破低量不足 或 距低 ≤ 3%）</span><span class="rs-badge">明日破底警戒</span></div>';
+  h+='<div class="rs-sec-h watch"><span>⚠️ 接近破底弱勢標示（共 '+(D.short_watch5||[]).length+' 檔）</span><span class="rs-badge">弱勢參考</span></div>';
   h+=renderRsTable(D.short_watch5, 'short_watch');
 
+  h+='<div style="margin:10px 0 6px"><button class="rs-quick-btn" onclick="xsw(\\'rebound\\')">🔄 查看「空頭跌深反彈・前主流回歸通道」（PCB／記憶體／AI 等跌深候選，不套用 RS 濾網）</button></div>';
   h+='<div class="x-note">所有分數與進出場價位均為系統依全市場收盤資料自動計算，僅供紀律執行參考，並非投資保證。</div>';
+  m.innerHTML=h;
+}
+
+// ════════ v7.24：🔄 空頭跌深反彈・前主流回歸通道（不套用 RS／20日新高／10MA 翻揚濾網；PCB 必掃一律納入）════════
+const REB_PCB_MUST = new Set(['2383','2368','6274','6213','3037','3189','8046','1815','5475','2313','3044','4958','8358','2367','6191','6269','2316','3715','8155','2355','8039','6153','5349','6278','5469','5439','4927','6672','8021']);
+let REB=null, REBBUSY=false, REBMSG='', REBPROG={done:0,total:0,elapsed:0,stage:''};
+let REB_SEC='ALL', REB_LVL='ALL';
+function isReboundProtected(id){
+  const s=String(id||'').trim();
+  if(!s) return false;
+  if(REB_PCB_MUST.has(s)) return true;
+  if(RSR && Array.isArray(RSR.rebound_protected_ids) && RSR.rebound_protected_ids.includes(s)) return true;
+  if(REB && Array.isArray(REB.candidates) && REB.candidates.some(c=>c.id===s)) return true;
+  return false;
+}
+async function loadReboundRadar(refresh){
+  if(REBBUSY) return;
+  REBBUSY=true; REBMSG='喚醒伺服器…'; REBPROG={done:0,total:0,elapsed:0,stage:'喚醒伺服器…'};
+  if(xtab==='rebound') renderReboundRadar();
+  try{
+    await wakeServer();
+    REBMSG='掃描前主流跌深反彈候選中…（背景掃描，完成後自動顯示）';
+    if(xtab==='rebound') renderReboundRadar();
+    let got=null;
+    for(let i=0;i<160;i++){
+      const r=await fetch('/api/rebound-radar'+((refresh&&i===0)?'?refresh=1':''),{signal:AbortSignal.timeout(25000)});
+      const j=await r.json();
+      if(j && j.state==='ready'){ got=j; break; }
+      if(j && j.state==='error'){ got={ok:false,error:j.error||'掃描失敗'}; break; }
+      REBPROG={done:j.done||0,total:j.total||0,elapsed:j.elapsed||0,stage:j.stage||'掃描中…'};
+      REBMSG=(j.stage||'掃描前主流候選中…')+(j.total?(' '+j.done+'/'+j.total):'')+'（已 '+(j.elapsed||0)+' 秒）';
+      if(xtab==='rebound') renderReboundRadar();
+      await new Promise(rs=>setTimeout(rs,2000));
+    }
+    REB=got||{ok:false,error:'等太久了，請稍後按「↻ 重新掃描」'};
+  }catch(e){
+    REB={ok:false,error:'載入逾時或失敗，請按「↻ 重新掃描」再試'};
+  }
+  REBBUSY=false;
+  if(xtab==='rebound') renderReboundRadar();
+}
+function setRebSec(sec){ REB_SEC=(REB_SEC===sec?'ALL':sec); renderReboundRadar(); }
+function setRebLvl(lvl){ REB_LVL=(REB_LVL===lvl?'ALL':lvl); renderReboundRadar(); }
+function rebLvlBadge(lvl){
+  if(lvl==='極深') return '<span class="reb-lvl reb-lvl-ext">🔴 極深</span>';
+  if(lvl==='深跌') return '<span class="reb-lvl reb-lvl-deep">🟠 深跌</span>';
+  return '<span class="reb-lvl reb-lvl-norm">⚪ 一般回檔</span>';
+}
+function rebStatusBadge(code, tag){
+  const cls = code==='limit_up' ? 'reb-st-lock'
+    : (code==='triggered_vol'||code==='triggered') ? 'reb-st-go'
+    : code==='hold_dip' ? 'reb-st-dip'
+    : code==='holding' ? 'reb-st-hold'
+    : 'reb-st-wait';
+  return '<span class="reb-st '+cls+'">'+decEsc(tag||'⏳ 待觸發')+'</span>';
+}
+function renderReboundRadar(){
+  const m=document.getElementById('main');
+  if(!REB && !REBBUSY){ loadReboundRadar(false); return; }
+  let h='<div class="grp-bar"><div class="x-title">🔄 跌深反彈候選 <span class="rs-badge" style="margin-left:4px">前主流回歸通道</span></div>'
+    +'<button class="scan-btn" onclick="REB=null;loadReboundRadar(true)"'+(REBBUSY?' disabled':'')+'>'+(REBBUSY?'掃描中…':'↻ 重新掃描')+'</button></div>';
+  if(REBBUSY || !REB){
+    const P=REBPROG||{}, pct=(P.total>0)?Math.min(100,Math.round(P.done/P.total*100)):0;
+    m.innerHTML=h+'<div class="rs-prog"><div class="rs-prog-t">'+decEsc(REBMSG||'載入中…')+'</div>'
+      +'<div class="rs-prog-bar"><div class="rs-prog-fill" style="width:'+pct+'%"></div></div>'
+      +'<div class="rs-prog-sub">'+(P.total>0?('進度 '+pct+'%｜'):'')+'背景掃描全市場前主流與 PCB 必掃名單，畫面會自動更新，不會逾時</div></div>';
+    return;
+  }
+  const D=REB;
+  if(!D.ok){
+    m.innerHTML=h+'<div class="empty">'+decEsc(D.error||'掃描失敗')+'</div>';
+    return;
+  }
+  const M=D.market||{}, st=D.stats||{};
+  const trig=!!M.triggered;
+  h+='<div class="reb-banner '+(trig?'on':'wait')+'">'
+    +'<div class="reb-btop">'
+      +'<div class="reb-light">'+(trig?'🔄 大盤反彈觸發亮燈':'⏳ 大盤反彈待觸發')+' <span style="font-size:12.5px;font-weight:400;color:#bcd0e4">（加權 '+rsFmt(M.close)+'｜'+rsPct(M.chg_pct)+'｜資料日 '+decEsc(D.data_date||'—')+'）</span></div>'
+      +'<span class="reb-bg-badge'+(M.market_deep_drop?' deep':'')+'">'+decEsc(M.bg_label||('大盤距60日高 '+rsPct(M.drop_60hi_pct)))+'</span>'
+    +'</div>';
+  const conds=M.all_conditions||[];
+  if(conds.length){
+    h+='<div class="reb-conds">'+conds.map(c=>'<span class="reb-cond'+(c.hit?' hit':'')+'">'+(c.hit?'✅ ':'○ ')+decEsc(c.label)+'</span>').join('')+'</div>';
+  }
+  h+='<div style="margin-top:6px;font-size:12px;color:#9cc2e6">大盤寶塔：<b>'+decEsc(M.tower_status||'—')+'</b>｜60MA 狀態：<b>'+decEsc(M.track_label||'—')+'</b>｜候選共 <b>'+(D.candidates||[]).length+'</b> 檔（極深 '+(st.ext_count||0)+'｜深跌 '+(st.deep_count||0)+'｜已突破/漲停 '+(st.triggered_count||0)+'）</div>'
+    +'</div>';
+
+  h+='<div class="reb-mantra">📌 操作口訣：盤前掛觸價＝前2日高；漲停不追，等持有＋收跌低接；破前2日低或−7%出；月線先減半｜建議單檔 3～5%，通道合計 ≤ 20%</div>';
+
+  const allCands=D.candidates||[];
+  // 族群統計
+  const secCnt={};
+  allCands.forEach(c=>{ secCnt[c.sector]=(secCnt[c.sector]||0)+1; });
+  const secKeys=Object.keys(secCnt).sort((a,b)=>secCnt[b]-secCnt[a]);
+  h+='<div class="reb-filters">'
+    +'<button class="reb-fbtn'+(REB_SEC==='ALL'?' on':'')+'" onclick="setRebSec(\\'ALL\\')">全部族群 ('+allCands.length+')</button>'
+    +secKeys.map(k=>'<button class="reb-fbtn'+(REB_SEC===k?' on':'')+'" onclick="setRebSec(\\''+decEsc(k)+'\\')">'+decEsc(k)+' ('+secCnt[k]+')</button>').join('')
+    +'</div>';
+  h+='<div class="reb-filters">'
+    +'<button class="reb-fbtn'+(REB_LVL==='ALL'?' on':'')+'" onclick="setRebLvl(\\'ALL\\')">全部等級</button>'
+    +'<button class="reb-fbtn'+(REB_LVL==='極深'?' on':'')+'" onclick="setRebLvl(\\'極深\\')">🔴 極深 ('+(st.ext_count||0)+')</button>'
+    +'<button class="reb-fbtn'+(REB_LVL==='深跌'?' on':'')+'" onclick="setRebLvl(\\'深跌\\')">🟠 深跌 ('+(st.deep_count||0)+')</button>'
+    +'<button class="reb-fbtn'+(REB_LVL==='一般回檔'?' on':'')+'" onclick="setRebLvl(\\'一般回檔\\')">⚪ 一般回檔 ('+(st.norm_count||0)+')</button>'
+    +'</div>';
+
+  const rows=allCands.filter(c=>(REB_SEC==='ALL'||c.sector===REB_SEC)&&(REB_LVL==='ALL'||c.drop_level===REB_LVL));
+  if(!rows.length){
+    h+='<div class="empty">此篩選條件下目前沒有候選標的。</div>';
+  } else {
+    h+='<div class="pk-wrap"><table class="pk-t" style="min-width:1120px"><tr>'
+      +'<th>#</th><th>代號／名稱</th><th>族群</th><th>跌深等級</th>'
+      +'<th>收盤／今日漲跌</th><th>距 60 日高</th><th>MA20／MA60 乖離</th>'
+      +'<th>20日均成交值<br><small>5日量比</small></th><th>寶塔狀態</th>'
+      +'<th>觸發價<br><small>前2日高</small></th><th>狀態標籤</th>'
+      +'<th>停損價<br><small>前2日低/-7%</small></th><th>目標價<br><small>月線／0.5回撤</small></th><th>建議倉位</th>'
+      +'</tr>';
+    rows.forEach((r,idx)=>{
+      const pcbTag=r.is_pcb_must?'<span class="reb-pcb-tag">PCB必掃</span>':'';
+      const critNote=(!r.meets_criteria)?'<br><small style="color:#94a3b8">'+decEsc(r.criteria_note||'必掃保留')+'</small>':'';
+      const vrStyle=(r.vol_ratio_5d>=1.3)?' style="color:#ffd60a;font-weight:800"':'';
+      h+='<tr>'
+        +'<td>'+(idx+1)+'</td>'
+        +'<td><b class="dm-id">'+decEsc(r.id)+'</b> <b>'+decEsc(r.name)+'</b>'+pcbTag+critNote+'</td>'
+        +'<td><small>'+decEsc(r.sector)+'</small></td>'
+        +'<td>'+rebLvlBadge(r.drop_level)+'</td>'
+        +'<td><b>'+rsFmt(r.close)+'</b><br><span class="'+rsChgCls(r.chg_pct)+'"><b>'+rsPct(r.chg_pct)+'</b></span></td>'
+        +'<td class="'+rsChgCls(r.drop_60hi_pct)+'"><b>'+rsPct(r.drop_60hi_pct)+'</b><br><small>60高 '+rsFmt(r.hi60)+'</small></td>'
+        +'<td><span class="'+rsChgCls(r.bias_ma20_pct)+'">MA20 <b>'+rsPct(r.bias_ma20_pct)+'</b></span><br><small>MA60 '+rsPct(r.bias_ma60_pct)+'</small></td>'
+        +'<td><b>'+rsFmt(r.avg_turnover_yi,1)+'億</b><br><small'+vrStyle+'>量比 '+rsFmt(r.vol_ratio_5d,2)+'x</small></td>'
+        +'<td><b>'+decEsc(r.tower_status)+'</b></td>'
+        +'<td><b style="color:#38bdf8">'+rsFmt(r.trigger_price)+'</b>'+(r.next_trigger_price&&r.next_trigger_price!==r.trigger_price?('<br><small>明 '+rsFmt(r.next_trigger_price)+'</small>'):'')+'</td>'
+        +'<td>'+rebStatusBadge(r.status_code, r.status_tag)+'</td>'
+        +'<td><b style="color:#fb923c">'+rsFmt(r.stop_loss)+'</b><br><small>前2低 '+rsFmt(r.prev2_low)+'</small></td>'
+        +'<td>① <b>'+rsFmt(r.target_1)+'</b><br><small>② '+rsFmt(r.target_2)+'</small></td>'
+        +'<td><small>'+decEsc(r.position_advice)+'</small></td>'
+        +'</tr>';
+    });
+    h+='</table></div>';
+  }
+  h+='<div class="x-note">涵蓋族群：'+decEsc((D.active_themes||[]).join('、'))
+    +(D.dynamic_added_themes&&D.dynamic_added_themes.length?('（動態納入近120日曾進 RS 前2：'+decEsc(D.dynamic_added_themes.join('、'))+'）'):'')
+    +'｜本通道刻意不套用 RS、20日新高、10MA 翻揚濾網，且不因 RS 弱列為避開或放空。</div>';
+  m.innerHTML=h;
+}
+
+
+// ════════ v7.25：🔥 族群同步點火雷達（唯讀 GET /api/ignition-radar；背景掃描不逾時）════════
+let IGN=null, IGNBUSY=false, IGNMSG='', IGNPROG=null;
+async function loadIgnitionRadar(refresh){
+  if(IGNBUSY) return;
+  IGNBUSY=true; IGNMSG='喚醒伺服器…'; IGNPROG={stage:'喚醒伺服器…',done:0,total:0};
+  if(xtab==='ignition') renderIgnitionRadar();
+  try{
+    await wakeServer();
+    IGNMSG='啟動全市場族群同步點火掃描…';
+    if(xtab==='ignition') renderIgnitionRadar();
+    for(let i=0;i<36;i++){
+      const r=await fetch('/api/ignition-radar'+((refresh&&i===0)?'?refresh=1':''),{signal:AbortSignal.timeout(25000)});
+      const j=await r.json();
+      if(j && j.status==='running'){
+        IGNPROG=j;
+        const pct=(j.total>0)?Math.min(100,Math.round(j.done/j.total*100)):0;
+        IGNMSG=(j.stage||'背景掃描中…')+(j.total>0?(' ('+j.done+'/'+j.total+'・'+pct+'%)'):'')+(j.elapsed?('｜'+j.elapsed+'s'):'');
+        if(xtab==='ignition') renderIgnitionRadar();
+        await new Promise(rs=>setTimeout(rs,2500));
+        continue;
+      }
+      IGN=j; break;
+    }
+  }catch(e){ IGN={ok:false,error:'讀取族群同步點火雷達失敗：'+(e&&e.message||e)}; }
+  IGNBUSY=false; IGNMSG='';
+  if(xtab==='ignition') renderIgnitionRadar();
+}
+function renderIgnitionRadar(){
+  const m=document.getElementById('main');
+  if(!IGN && !IGNBUSY){ loadIgnitionRadar(false); return; }
+  let h='<div class="grp-bar"><div class="x-title">🔥 族群同步點火 <span class="rs-badge" style="margin-left:4px">起漲雷達</span></div>'
+    +'<button class="scan-btn" onclick="IGN=null;loadIgnitionRadar(true)"'+(IGNBUSY?' disabled':'')+'>'+(IGNBUSY?'掃描中…':'↻ 重新掃描')+'</button></div>';
+  if(IGNBUSY || !IGN){
+    const P=IGNPROG||{}, pct=(P.total>0)?Math.min(100,Math.round(P.done/P.total*100)):0;
+    m.innerHTML=h+'<div class="rs-prog"><div class="rs-prog-t">'+decEsc(IGNMSG||'載入中…')+'</div>'
+      +'<div class="rs-prog-bar"><div class="rs-prog-fill" style="width:'+pct+'%"></div></div>'
+      +'<div class="rs-prog-sub">'+(P.total>0?('進度 '+pct+'%｜'):'')+'背景掃描全市場（16大細分主題＋官方產業），畫面會自動更新</div></div>';
+    return;
+  }
+  const D=IGN;
+  if(!D.ok){
+    m.innerHTML=h+'<div class="empty">'+decEsc(D.error||'掃描失敗')+'</div>';
+    return;
+  }
+  const ths=D.ignited_themes||[];
+  h+='<div class="ign-banner">'
+    +'<div style="font-size:15px;font-weight:800;color:#f8fafc">🔥 族群同步點火雷達 <span style="font-size:12.5px;font-weight:400;color:#bcd0e4">（資料日 '+decEsc(D.data_date||'—')+'｜全市場 '+rsFmt(D.full_market_count,0)+' 檔｜當日點火股 '+rsFmt(D.total_ignited_stocks,0)+' 檔｜點火族群 <b>'+ths.length+'</b> 個）</span></div>'
+    +'<div style="margin-top:6px;font-size:12px;color:#cbd5e1;line-height:1.55">'
+    +'📌 個股點火：漲幅 ≥ +3%、量 ≥ 前5日均量 2 倍、收盤站上 10MA、成交值 ≥ 3,000 萬（<b>不要求創 20 日新高</b>）<br>'
+    +'📌 族群點火：同族 ≥ 3 檔，或達可交易檔數 30%（且 ≥ 2 檔）｜試單觸發價＝隔日突破當日高｜停損＝當日低與 −7% 取較近｜建議單檔 3～5% 小倉</div>'
+    +'</div>';
+  if(!ths.length){
+    h+='<div class="empty">當日無族群達到同步點火門檻（≥3 檔或 ≥30% 且 ≥2 檔）。</div>';
+  } else {
+    ths.forEach(t=>{
+      const isFirst=!!t.first_day;
+      const tagCls=isFirst?'ign-tag-first':(t.streak_days>=2?'ign-tag-streak':'ign-tag-re');
+      h+='<div class="ign-card'+(isFirst?' first':'')+'">'
+        +'<div class="ign-head">'
+          +'<div class="ign-th">'+decEsc(t.theme)+'</div>'
+          +'<span class="ign-tag '+tagCls+'">'+decEsc(t.status_tag)+'</span>'
+        +'</div>'
+        +'<div class="ign-meta">'
+          +'<span>點火 <b>'+t.ignited_count+'</b> / '+t.tradable_count+' 檔（<b>'+rsFmt(t.ignited_ratio_pct,1)+'%</b>）</span>'
+          +'<span>點火股均漲 <b class="'+rsChgCls(t.avg_chg_pct)+'">'+rsPct(t.avg_chg_pct)+'</b></span>'
+          +'<span>規則：'+decEsc(t.trigger_rule||'—')+'</span>'
+        +'</div>';
+      const top3=t.stocks||t.top3||[];
+      if(top3.length){
+        h+='<div class="pk-wrap"><table class="pk-t" style="min-width:860px"><tr>'
+          +'<th>代號／名稱</th><th>收盤／漲幅</th><th>5日量比<br><small>成交值</small></th>'
+          +'<th>距 MA20</th><th>20日高狀態</th>'
+          +'<th>隔日觸發價<br><small>當日高</small></th><th>停損價<br><small>當日低/-7%較近</small></th><th>建議小倉</th>'
+          +'</tr>';
+        top3.forEach(r=>{
+          const nh=r.is_new_high_20?'<span style="color:#fb923c;font-weight:700">已創20日高</span>':'<span style="color:#38bdf8">未創高（距 '+rsFmt(r.dist_high20_pct,1)+'%）</span>';
+          h+='<tr>'
+            +'<td><b class="dm-id">'+decEsc(r.id)+'</b> <b>'+decEsc(r.name)+'</b></td>'
+            +'<td><b>'+rsFmt(r.close)+'</b><br><span class="'+rsChgCls(r.chg_pct)+'"><b>'+rsPct(r.chg_pct)+'</b></span></td>'
+            +'<td><b style="color:#ffd60a">'+rsFmt(r.vol_ratio_5d,2)+'x</b><br><small>'+rsFmt(r.turnover_yi,2)+'億</small></td>'
+            +'<td class="'+rsChgCls(r.dist_ma20_pct)+'"><b>'+rsPct(r.dist_ma20_pct)+'</b></td>'
+            +'<td>'+nh+'</td>'
+            +'<td><b style="color:#38bdf8">'+rsFmt(r.trigger_price)+'</b></td>'
+            +'<td><b style="color:#fb923c">'+rsFmt(r.stop_loss)+'</b></td>'
+            +'<td><small>'+decEsc(r.pos_size||'3～5%')+'</small></td>'
+            +'</tr>';
+        });
+        h+='</table></div>';
+      }
+      h+='</div>';
+    });
+  }
+  if(D.note) h+='<div class="x-note">'+decEsc(D.note)+'</div>';
+  m.innerHTML=h;
+}
+
+// ════════ v7.25：🚦 姍姊期貨多空燈（唯讀 GET /api/futures-light；沿用期交所近月日夜盤連續 K 線）════════
+let FL_SYM='MTX', FL=null, FLBUSY=false, FLMSG='', FLPROG=null;
+function setFlSym(s){ if(FL_SYM===s && FL) return; FL_SYM=s; FL=null; loadFuturesLight(false); }
+async function loadFuturesLight(refresh){
+  if(FLBUSY) return;
+  FLBUSY=true; FLMSG='喚醒伺服器…'; FLPROG={stage:'喚醒伺服器…',done:0,total:0};
+  if(xtab==='futlight') renderFuturesLight();
+  try{
+    await wakeServer();
+    FLMSG='讀取期交所近月日夜盤連續 K 線…';
+    if(xtab==='futlight') renderFuturesLight();
+    for(let i=0;i<36;i++){
+      const url='/api/futures-light?symbol='+encodeURIComponent(FL_SYM)+((refresh&&i===0)?'&refresh=1':'');
+      const r=await fetch(url,{signal:AbortSignal.timeout(25000)});
+      const j=await r.json();
+      if(j && j.state==='running'){
+        FLPROG=j;
+        const pct=(j.total>0)?Math.min(100,Math.round(j.done/j.total*100)):0;
+        FLMSG=(j.stage||'下載期交所歷史逐筆檔…')+(j.total>0?(' ('+j.done+'/'+j.total+'・'+pct+'%)'):'')+(j.elapsed?('｜'+j.elapsed+'s'):'');
+        if(xtab==='futlight') renderFuturesLight();
+        await new Promise(rs=>setTimeout(rs,3000));
+        continue;
+      }
+      FL=j; break;
+    }
+  }catch(e){ FL={ok:false,error:'讀取姍姊期貨多空燈失敗：'+(e&&e.message||e)}; }
+  FLBUSY=false; FLMSG='';
+  if(xtab==='futlight') renderFuturesLight();
+}
+function renderFuturesLight(){
+  const m=document.getElementById('main');
+  if(!FL && !FLBUSY){ loadFuturesLight(false); return; }
+  let h='<div class="grp-bar"><div class="x-title">🚦 姍姊期貨多空燈 <span class="rs-badge" style="margin-left:4px">60分 240T／120T</span></div>'
+    +'<button class="scan-btn" onclick="FL=null;loadFuturesLight(true)"'+(FLBUSY?' disabled':'')+'>'+(FLBUSY?'更新中…':'↻ 重新計算')+'</button></div>';
+  h+='<div class="fl-sym-bar">'
+    +[['MTX','小台近全（台指期）'],['TMF','微台近全'],['NYF','0050期近全']].map(([k,l])=>
+      '<button class="fl-sym-btn'+(FL_SYM===k?' on':'')+'" onclick="setFlSym(\\''+k+'\\')">'+l+'</button>'
+    ).join('')
+    +'</div>';
+  if(FLBUSY || !FL){
+    const P=FLPROG||{}, pct=(P.total>0)?Math.min(100,Math.round(P.done/P.total*100)):0;
+    m.innerHTML=h+'<div class="rs-prog"><div class="rs-prog-t">'+decEsc(FLMSG||'載入中…')+'</div>'
+      +'<div class="rs-prog-bar"><div class="rs-prog-fill" style="width:'+pct+'%"></div></div>'
+      +'<div class="rs-prog-sub">首次建置會背景下載期交所近月日夜盤逐筆檔，畫面自動更新，不逾時</div></div>';
+    return;
+  }
+  const D=FL;
+  if(!D.ok){
+    m.innerHTML=h+'<div class="empty">'+decEsc(D.error||'計算失敗')+'</div>';
+    return;
+  }
+  const dec=(D.decimals!=null)?D.decimals:0;
+  const fnum=(x)=> (x==null||isNaN(x))?'—':Number(x).toLocaleString('en-US',{minimumFractionDigits:dec,maximumFractionDigits:dec});
+  const m60=D.m60_trend||{};
+  const cls=D.light==='bull'?'bull':(D.light==='bear'?'bear':'neutral');
+  h+='<div class="fl-banner '+cls+'">'
+    +'<div class="fl-title">'+decEsc(D.light_label||'—')+' <span style="font-size:13px;font-weight:400;color:#cbd5e1">（'+decEsc(D.name||D.symbol)+' 現價 '+fnum(D.price)+'｜'+decEsc(D.session||'')+'｜最新 K 棒 '+decEsc(D.last_bar||'—')+'）</span></div>'
+    +'<div class="fl-rule">'+decEsc(D.rule_text||'')+'</div>'
+    +(D.degraded_note?'<div style="margin-top:6px;font-size:12px;color:#fde047">⚠ '+decEsc(D.degraded_note)+'</div>':'')
+    +(D.live_warning?'<div style="margin-top:4px;font-size:12px;color:#fde047">'+decEsc(D.live_warning)+'</div>':'')
+    +'</div>';
+
+  h+='<div class="fl-kv-grid">'
+    +'<div class="fl-kv"><div class="fl-kv-l">60分 240T（波段確認線）</div>'
+      +'<div class="fl-kv-v">'+fnum(m60.ma240)+' '+sirSlope(m60.ma240_dir)+'</div>'
+      +'<div class="fl-kv-s">對照前5根：'+(m60.ma240_diff5!=null?((m60.ma240_diff5>=0?'+':'')+fnum(m60.ma240_diff5)+' 點'):'—')+'｜現價在其<b>'+decEsc(m60.price_vs_240||'—')+'</b>'+(m60.diff_240!=null?('（'+(m60.diff_240>=0?'+':'')+fnum(m60.diff_240)+'）'):'')+'</div></div>'
+    +'<div class="fl-kv"><div class="fl-kv-l">60分 120T（'+decEsc(D.defense_label||'防守/壓力')+'）</div>'
+      +'<div class="fl-kv-v">'+fnum(m60.ma120)+' '+sirSlope(m60.ma120_dir)+'</div>'
+      +'<div class="fl-kv-s">現價在其<b>'+decEsc(m60.price_vs_120||'—')+'</b>'+(m60.diff_120!=null?('（'+(m60.diff_120>=0?'+':'')+fnum(m60.diff_120)+' 點）'):'')+'</div></div>'
+    +'<div class="fl-kv"><div class="fl-kv-l">60分 K 樣本數</div>'
+      +'<div class="fl-kv-v">'+(m60.bars_60m||0)+' 根</div>'
+      +'<div class="fl-kv-s">合約 '+decEsc(D.contract||'近月連續')+'｜5分K '+(D.bars_5m||0)+' 根</div></div>'
+    +'</div>';
+
+  const tfs=D.timeframes||[];
+  if(tfs.length){
+    h+='<div class="pk-wrap"><table class="pk-t" style="min-width:920px"><tr>'
+      +'<th>週期</th><th>現價／位置</th><th>22T 布林（上／中／下）</th><th>中軌方向／開口</th>'
+      +'<th>KD (9/3/3)</th><th>TOWER 寶塔線</th><th>一行判讀</th>'
+      +'</tr>';
+    tfs.forEach(tf=>{
+      const tColor=tf.tower_dir==='多'?'#ff6b6b':(tf.tower_dir==='空'?'#30d158':'#9fb6cc');
+      h+='<tr>'
+        +'<td><b>'+decEsc(tf.label)+'</b><br><small>'+decEsc(tf.last_bar||'')+'</small></td>'
+        +'<td><b>'+fnum(tf.close)+'</b><br><small>'+decEsc(tf.bb_pos||'—')+(tf.pctB!=null?(' ('+tf.pctB+'%)'):'')+'</small></td>'
+        +'<td>上 '+fnum(tf.bb_up)+'<br><b>中 '+fnum(tf.bb_mid)+'</b><br>下 '+fnum(tf.bb_lo)+'</td>'
+        +'<td>'+sirSlope(tf.bb_mid_dir)+'<br><small>'+decEsc(tf.bb_open||'—')+(tf.bb_bw_pct!=null?(' ('+tf.bb_bw_pct+'%)'):'')+'</small></td>'
+        +'<td>K <b>'+(tf.K!=null?tf.K:'—')+'</b> / D '+(tf.D!=null?tf.D:'—')+'<br><small>'+decEsc(tf.kd_state||'')+'</small></td>'
+        +'<td><b style="color:'+tColor+'">'+decEsc(tf.tower_state||'—')+'</b><br><small>前2高 '+fnum(tf.tower_hi2)+'／低 '+fnum(tf.tower_lo2)+'</small></td>'
+        +'<td style="text-align:left;max-width:260px">'+decEsc(tf.read||'—')+'</td>'
+        +'</tr>';
+    });
+    h+='</table></div>';
+  }
+  h+='<div class="x-note">資料來源：'+decEsc(D.source||'期交所逐筆檔＋即時1分K')+'｜產生時間：'+decEsc(D.generated_at||'—')+'</div>';
   m.innerHTML=h;
 }
 
@@ -6822,7 +7422,7 @@ function renderDbl(){
 // 純資訊篩選：不改原本日線／週線買賣訊號、精選3+5、今日決策的任何結果。
 const SHAN_KEYS=['bb22_mid','bb22_up','bb22_lo','bb22_mid_dir','above_bb22_mid','dist_bb22_lo_pct','bb22_pct',
   'ma5d','ma10d','ma5d_dir','ma10d_dir','open_price','chg_pct','vol_ratio_5d','shan_score','shan_trend','shan_tiandi','shan_mode'];
-let SHAN={mode:'A',ma:5,lo:3,vol:1.2,min:0,aUp:true,bRed:true,bMA:false,bVol:true,busy:false,msg:''};
+let SHAN={mode:'ALL',ma:5,lo:3,vol:1.2,min:0,aUp:true,bRed:true,bMA:false,bVol:true,busy:false,msg:''};  // v7.26：預設顯示全部，A/B 篩選保留為可選
 function shanSet(k,v){ SHAN[k]=v; renderShan(); }
 function shanDirTxt(d){ return d==='up'?'<span style="color:#ff6b6b">↑</span>':d==='down'?'<span style="color:#30d158">↓</span>':'<span style="color:#9fb6cc">→</span>'; }
 function shanUniverse(){
@@ -7117,12 +7717,12 @@ async function decLoad(force){
 function decLight(){
   const M=MKT||{}, sig=M['收盤價訊號']||{};
   const dA=sig['日線']||'', wd=M['波段方向']||'';
-  // v7.14：直接跟日線寶塔／收盤價訊號，不再用波段方向蓋掉寶塔的買進／持有
-  if(dA==='買進') return {k:'g',dot:'🟢',t:'寶塔買進・可做多'};
-  if(dA==='持有') return {k:'g',dot:'🟢',t:'寶塔持有・可做多'};
-  if(dA==='賣出') return {k:'r',dot:'🔴',t:'寶塔賣出・不做多'};
-  if(dA==='空手') return {k:'r',dot:'⬜',t:'寶塔空手・不做多'};
-  return {k:'r',dot:'⬜',t:'無寶塔訊號資料'};
+  // v7.26：大盤燈號只決定建議倉位大小，不再擋多方個股
+  if(dA==='買進') return {k:'g',dot:'🟢',t:'寶塔買進・建議倉位 60%～80%',pos:'60%～80%'};
+  if(dA==='持有') return {k:'g',dot:'🟢',t:'寶塔持有・建議倉位 60%～80%',pos:'60%～80%'};
+  if(dA==='賣出') return {k:'w',dot:'🟠',t:'大盤偏弱：小倉（寶塔賣出・建議總倉位 10%～20%）',pos:'10%～20%'};
+  if(dA==='空手') return {k:'w',dot:'🟡',t:'大盤偏弱：小倉（寶塔空手・建議總倉位 15%～30%）',pos:'15%～30%'};
+  return {k:'w',dot:'⬜',t:'大盤訊號載入中・建議小倉 15%～20%',pos:'15%～20%'};
 }
 function decStockDate(){
   let T='';
@@ -7147,34 +7747,34 @@ function decItem(r, kind){
   }
   const side=kind==='hot'?'多':r.side;
   const rrOk=plan? !!plan.ok : false;
+  const tagStr=(x.v726_tags&&x.v726_tags.length)?(' ['+x.v726_tags.join('｜')+']'):'';
   if(side==='多'){
-    if(rh.bear){ verdict='避'; why='口訣偏空'; }
-    else if(L.k!=='g'){ verdict=(kind==='pick'&&r.status==='現價可進'&&rrOk)?'等':'避'; why='大盤未亮綠燈，先不做多'; }
-    else if(kind==='pick'&&r.status==='現價可進'&&rrOk&&!r.blocked){ verdict='買'; why='現價可進'; }
-    else { verdict='等'; why=kind==='hot'?'太熱，等回檔':(r.status||'等回踩'); }
+    // v7.26：大盤偏弱不再判「避」，改標「大盤偏弱：小倉（建議倉位）」
+    if(L.k!=='g'){
+      verdict='買';
+      why='大盤偏弱：小倉（'+L.pos+'）'+(rh.bear?'｜口訣留意':'')+tagStr;
+    } else if(kind==='pick'&&r.status==='現價可進'){
+      verdict='買'; why='現價可進'+(rh.bear?'｜口訣留意':'')+tagStr;
+    } else {
+      verdict='等'; why=(kind==='hot'?'過熱，等拉回10MA':(r.status||'等回踩'))+tagStr;
+    }
   } else {
-    label='空方';
-    if(rh.bull){ verdict='避'; why='口訣偏多'; }
-    else if(kind==='pick'&&r.status==='現價可進'&&rrOk){ verdict='等'; why='空方可現價，但只宜小量，確認反彈不過壓力'; }
-    else { verdict='等'; why=(r.status&&r.status!=='現價可進')?r.status:'等反彈'; }
+    label='弱勢標示';
+    if(isReboundProtected(x.id)){ verdict='等'; why='🔄 跌深反彈候選中，不列空方'; }
+    else { verdict='等'; why='弱勢標示（'+(r.status||'觀察')+'）'; }
   }
-  return {r:r, x:x, plan:plan, side:side, kind:kind, verdict:verdict, why:why, label:label||(side==='多'?(r.style||'')+'多方':(r.style||'')+'空方')};
+  return {r:r, x:x, plan:plan, side:side, kind:kind, verdict:verdict, why:why, label:label||(side==='多'?(r.style||'')+'多方':'弱勢標示')};
 }
 function decRows(){
+  // v7.26：取消 5 列上限，全部列出（新翻買進優先）
   const R=PKRES; if(!R) return [];
-  const bear=(R.reg&&R.reg.regime==='空頭');
   const picks=R.picks||[], watch=R.watch||[];
-  let list=[];
-  const longs=picks.filter(r=>r.side==='多'), shorts=picks.filter(r=>r.side==='空');
-  if(bear) list=shorts.map(r=>decItem(r,'pick')).concat(longs.map(r=>decItem(r,'pick')));
-  else list=longs.map(r=>decItem(r,'pick')).concat(shorts.map(r=>decItem(r,'pick')));
+  const longs=picks.filter(r=>r.side==='多'), shorts=picks.filter(r=>r.side==='空' && !isReboundProtected(r.x.id));
+  let list=longs.map(r=>decItem(r,'pick')).concat(shorts.map(r=>decItem(r,'pick')));
   const seen=new Set(list.map(v=>v.x.id));
-  if(list.length<5){
-    const w=watch.filter(r=>!seen.has(r.x.id)).map(r=>decItem(r, r.hot?'hot':'watch'));
-    const ws=bear? w.filter(v=>v.side==='空').concat(w.filter(v=>v.side==='多')) : w.filter(v=>v.side==='多').concat(w.filter(v=>v.side==='空'));
-    list=list.concat(ws);
-  }
-  return list.slice(0,5);
+  const w=watch.filter(r=>!seen.has(r.x.id)).map(r=>decItem(r, r.hot?'hot':'watch'));
+  list=list.concat(w);
+  return list;
 }
 function decRowHtml(v,i){
   const x=v.x, p=v.plan, r=v.r;
@@ -7253,9 +7853,16 @@ function renderDecide(){
     else g23+='<div style="margin-top:8px">'+rows.map(decRowHtml).join('')+'</div>';
   }
   g23+='</div>';
-  if(green) h+=g23;
-  else h+='<details class="dec-fold"><summary>僅供觀察（點開）</summary><div>'+g23+'</div></details>';
-  h+='<div style="margin:10px 4px 4px"><button class="rs-quick-btn" onclick="moreGo(\\'rs\\')">🎯 開啟 RS 主流多空雷達（大盤開關＋前5強/前5弱進出場點）</button></div>';
+  // v7.26：大盤偏弱不再摺疊進「僅供觀察」，直接展開並標註建議小倉
+  if(!green) h+='<div class="bt-banner weak" style="margin:8px 0">⚠️ <b>'+decEsc(L.t)+'</b>｜以下多方標的照常列出，風險由 10MA／寶塔轉賣出／−7% 出場紀律控管。</div>';
+  h+='<div class="dec-gate" style="border-color:#2563eb"><div class="dec-q">✅ 全市場買訊總表（不限自選・不設上限）</div>'
+    +'<div class="dec-sub">三條核心門檻：寶塔買進／持有 ＋ 收盤站上 10MA ＋ 成交值 ≥ 3,000 萬；其餘全改標籤。</div>'
+    +'<div style="margin-top:8px"><button class="rs-quick-btn" style="background:#1d4ed8;color:#fff;border-color:#60a5fa" onclick="moreGo(\\'buytable\\')">✅ 開啟「全市場買訊總表」'+(BT&&BT.ok?('（今日共 '+((BT.rows||[]).length)+' 檔｜新翻買進 '+(BT.stats&&BT.stats.new_buy_count||0)+' 檔）'):'（點擊載入全市場掃描）')+'</button></div></div>';
+  h+=g23;
+  h+='<div style="margin:10px 4px 4px;display:flex;flex-direction:column;gap:8px">'
+    +'<button class="rs-quick-btn" onclick="moreGo(\\'buytable\\')">✅ 開啟全市場買訊總表（三條門檻全列・篩選與排序）</button>'
+    +'<button class="rs-quick-btn" onclick="moreGo(\\'rs\\')">🎯 開啟 RS 主流多空雷達（全市場不限檔數＋主流標籤）</button>'
+    +'<button class="rs-quick-btn" onclick="moreGo(\\'ignition\\')">🔥 開啟族群同步點火雷達（個股點火即列・不要求創20日高）</button>'+'<button class="rs-quick-btn" onclick="moreGo(\\'rebound\\')">🔄 開啟跌深反彈候選（全市場跌深 ≥20%・PCB 必掃）</button>'+'<button class="rs-quick-btn" onclick="moreGo(\\'futlight\\')">🚦 開啟姍姊期貨多空燈（60分 240T／120T ＋ 三週期22T布林）</button></div>';
   h+='<div class="dec-sub" style="margin:4px 4px 0">所有燈號、分數、價位、風報比都是系統自動計算，不是保證。詳細表格請到「更多 → 精選3+5」或「🎯 RS主流多空雷達」。</div></div>';
   m.innerHTML=h;
 }
@@ -9035,7 +9642,8 @@ def _dbl_universe():
     u = _mv_universe()
     rows = u['rows']
     by_id = {r['id']: r for r in rows}
-    top = sorted(rows, key=lambda r: -(r['close'] * r['shares']))[:DBL_TOPN]
+    # v7.26：取消前 300 檔上限，全市場成交值 ≥ 3,000 萬普通股皆納掃描
+    top = sorted([r for r in rows if _mv_common(str(r.get('id') or '').strip()) and (r['close'] * r['shares']) >= 3e7], key=lambda r: -(r['close'] * r['shares']))
     ids = [r['id'] for r in top]
     watch = []
     try:
@@ -9151,8 +9759,10 @@ def api_double_bottom():
     reg = {'wave': wave or '—', 'score': M.get('波段分數'), 'conf': M.get('信心'), 'date': M.get('日期'),
            'close': M.get('收盤'), 'bull': bull, 'ok': bool(M)}
     cands = []
+    # v7.26：大盤非多頭不再隱藏買點，改標示建議倉位
     for c in d['cands']:
-        cc = dict(c); cc['buy'] = bool(c['qual'] and bull); cc['suppressed'] = bool(c['qual'] and not bull)
+        cc = dict(c); cc['buy'] = bool(c['qual']); cc['suppressed'] = False
+        cc['pos_note'] = '正常倉' if bull else '大盤偏弱：小倉（15%～20%）'
         cands.append(cc)
     cnt = {}
     for c in cands:
@@ -9303,6 +9913,19 @@ RS_FINE_THEMES = {
 }
 RS_CODE_TO_THEME = {c: th for th, codes in RS_FINE_THEMES.items() for c in codes}
 
+# v7.24：🔄 空頭跌深反彈・前主流回歸通道常數與共用日線快取
+REBOUND_CORE_THEMES = [
+    'PCB/CCL/ABF', '記憶體', 'AI伺服器', '散熱', '光通訊CPO', '半導體設備CoWoS',
+]
+REBOUND_PCB_MUST_SCAN = sorted(set(
+    list(RS_FINE_THEMES.get('PCB/CCL/ABF', [])) + [
+        '8046', '6213', '3189', '5475', '2316', '3715', '8155',
+        '2355', '8039', '3037', '2313', '2383', '2368', '6274', '4958',
+    ]
+))
+REBOUND_PCB_SET = set(REBOUND_PCB_MUST_SCAN)
+_RS_FRAMES_CACHE = {'t': 0.0, 'twii_df': None, 'stock_frames': {}, 'meta_map': {}, 'disc_info': None}
+
 
 def _rs_resolve_theme(code, official_ind=''):
     th = RS_CODE_TO_THEME.get(str(code).strip())
@@ -9382,18 +10005,12 @@ def _discover_dynamic_rs_universe(force=False):
             'tpex_date': u.get('date_tpex', ''),
         }
 
-    liq50m = [x for x in enriched if x['turnover'] >= 5e7]
-    top_gain = sorted(liq50m, key=lambda x: (x['pct'], x['turnover']), reverse=True)[:60]
-    top_lose = sorted(liq50m, key=lambda x: (x['pct'], -x['turnover']))[:60]
-    by_turn = sorted(enriched, key=lambda x: x['turnover'], reverse=True)[:240]
-    turn_100m = sorted([x for x in enriched if x['turnover'] >= 1e8], key=lambda x: x['turnover'], reverse=True)
-
-    max_pool = 340
+    # v7.26：取消 340 檔上限！全市場符合基本流動性（當日成交值 ≥ 3,000 萬）之普通股＋PCB必掃一律入池
+    liq30m = sorted([x for x in enriched if x['turnover'] >= 3e7], key=lambda x: x['turnover'], reverse=True)
+    by_id_enr = {x['id']: x for x in enriched}
     code_to_yf = {}
     meta_map = {}
-    for x in top_gain + top_lose + by_turn + turn_100m:
-        if len(code_to_yf) >= max_pool:
-            break
+    for x in liq30m:
         c = x['id']
         if c in code_to_yf:
             continue
@@ -9401,6 +10018,12 @@ def _discover_dynamic_rs_universe(force=False):
         code_to_yf[c] = f'{c}{suffix}'
         sec = _rs_resolve_theme(c, ind_map.get(c) or '')
         meta_map[c] = (x['name'], sec)
+    for c in sorted(REBOUND_PCB_SET):
+        if c not in code_to_yf and c in by_id_enr:
+            x = by_id_enr[c]
+            suffix = '.TW' if x['market'] == '上市' else '.TWO'
+            code_to_yf[c] = f'{c}{suffix}'
+            meta_map[c] = (x['name'], _rs_resolve_theme(c, ind_map.get(c) or ''))
 
     return code_to_yf, meta_map, {
         'scan_mode': 'full_market_dynamic',
@@ -9452,6 +10075,10 @@ def _rs_clean_df(df):
     out['Close'] = adj_c.values
     out['RawClose'] = raw_c.values
     out['Volume'] = df['Volume'].astype(float).values
+    if 'High' in df.columns:
+        out['High'] = df['High'].astype(float).values
+    if 'Low' in df.columns:
+        out['Low'] = df['Low'].astype(float).values
     return out
 
 
@@ -9473,7 +10100,7 @@ def _rs_calc_dc_state(close_1d, n_up=20, n_dn=20):
     return st
 
 
-def _rs_summarize_sectors(rows, reverse_rs=True, limit=20):  # v7.19: 上限 8→20，並附完整 stocks 清單
+def _rs_summarize_sectors(rows, reverse_rs=True, limit=None):  # v7.26: 取消 20 族上限，全部列出
     buckets = {}
     for r in rows:
         sec = r.get('sector') or '其他'
@@ -9490,7 +10117,7 @@ def _rs_summarize_sectors(rows, reverse_rs=True, limit=20):  # v7.19: 上限 8�
             'stocks': [dict(x) for x in items_sorted],  # v7.19: 該族群全部個股（多頭 RS 由大到小、空頭由小到大）
         })
     out.sort(key=lambda x: (x['count'], x['avg_rs'] if reverse_rs else -x['avg_rs']), reverse=True)
-    return out[:limit]
+    return out if limit is None else out[:limit]
 
 
 def _rs_pick_leading_themes(rows, reverse_rs=True, min_count=2, top_k=2):
@@ -9519,22 +10146,14 @@ def _rs_pick_leading_themes(rows, reverse_rs=True, min_count=2, top_k=2):
 
 
 def _rs_build_counter_trend_probe(market, leading_long_themes):
-    """v7.20 ⚡ 空頭期・逆勢最強主流小倉試單通道
-    大盤非多頭（regime != 'bull'）時，若多頭 #1 主流族群 ≥2 檔創 20 日新高且均 RS ≥ +25%，
-    開放小倉 15%～20% 切入該族「距 MA20 ≤ 15%」前 1～2 強；
-    緊防守＝收盤跌破 10MA 或 −7% 硬停損取較近者；過熱（>15%）者列 10MA 低接參考價。"""
+    """v7.26 ⚡ 空頭期・逆勢主流小倉試單通道（保留小倉 15%～20% 與 10MA/−7% 緊防守；
+    拿掉「只看第 1 名」與「距 MA20 ≤ 15%」排除，所有達標主流個股全部列出，過熱只標示）"""
     regime = (market or {}).get('regime')
     if regime == 'bull':
         return {'active': False, 'reason': 'bull_market'}
-    themes = leading_long_themes or []
-    top = themes[0] if themes else None
-    triggered = bool(
-        top is not None
-        and (top.get('count') or 0) >= 2
-        and top.get('avg_rs') is not None
-        and float(top.get('avg_rs')) >= 25.0
-    )
-    if not triggered:
+    themes = [t for t in (leading_long_themes or []) if (t.get('count') or 0) >= 2 and t.get('avg_rs') is not None and float(t.get('avg_rs')) >= 25.0]
+    if not themes:
+        top = (leading_long_themes or [None])[0]
         return {
             'active': True,
             'triggered': False,
@@ -9543,88 +10162,72 @@ def _rs_build_counter_trend_probe(market, leading_long_themes):
             'actionable': [],
             'pullback_watch': [],
         }
-    theme = top
-    stocks = theme.get('stocks') or []
     enriched = []
-    for r in stocks:
-        item = dict(r)
-        close = float(item.get('close') or 0.0)
-        ma10 = item.get('ma10')
-        try:
-            ma10 = float(ma10) if ma10 is not None else None
-        except (TypeError, ValueError):
-            ma10 = None
-        if ma10 is not None and (np.isnan(ma10) or ma10 <= 0):
-            ma10 = None
-        hard_stop = round(close * 0.93, 2)
-        probe_stop = round(max(ma10, hard_stop), 2) if ma10 is not None else hard_stop
-        probe_stop_type = '10MA' if (ma10 is not None and ma10 >= hard_stop) else '-7%硬停損'
-        probe_stop_pct = round((probe_stop / close - 1.0) * 100.0, 2) if close > 0 else None
-        item['hard_stop'] = hard_stop
-        item['probe_stop'] = probe_stop
-        item['probe_stop_type'] = probe_stop_type
-        item['probe_stop_pct'] = probe_stop_pct
-        item['pullback_ref'] = round(ma10, 2) if ma10 is not None else None
-        enriched.append(item)
+    seen = set()
+    for th in themes:
+        for r in (th.get('stocks') or []):
+            if r['id'] in seen:
+                continue
+            seen.add(r['id'])
+            item = dict(r)
+            close = float(item.get('close') or 0.0)
+            ma10 = item.get('ma10')
+            try:
+                ma10 = float(ma10) if ma10 is not None else None
+            except (TypeError, ValueError):
+                ma10 = None
+            if ma10 is not None and (np.isnan(ma10) or ma10 <= 0):
+                ma10 = None
+            hard_stop = round(close * 0.93, 2)
+            probe_stop = round(max(ma10, hard_stop), 2) if ma10 is not None else hard_stop
+            probe_stop_type = '10MA' if (ma10 is not None and ma10 >= hard_stop) else '-7%硬停損'
+            probe_stop_pct = round((probe_stop / close - 1.0) * 100.0, 2) if close > 0 else None
+            item['hard_stop'] = hard_stop
+            item['probe_stop'] = probe_stop
+            item['probe_stop_type'] = probe_stop_type
+            item['probe_stop_pct'] = probe_stop_pct
+            item['pullback_ref'] = round(ma10, 2) if ma10 is not None else None
+            item['is_overheat'] = bool(item.get('dist_ma20_pct') is not None and float(item['dist_ma20_pct']) > 15.0)
+            enriched.append(item)
 
-    actionable = [
-        x for x in enriched
-        if x.get('dist_ma20_pct') is not None and float(x['dist_ma20_pct']) <= 15.0
-    ][:2]
-    pullback_watch = []
-    if len(actionable) < 2:
-        pullback_watch = [
-            x for x in enriched
-            if x.get('dist_ma20_pct') is not None and float(x['dist_ma20_pct']) > 15.0
-        ][:2]
+    enriched.sort(key=lambda x: (1 if x.get('is_first_breakout') else 0, x.get('rs', 0.0)), reverse=True)
     return {
         'active': True,
         'triggered': True,
         'min_avg_rs': 25.0,
         'position_size': '小倉 15%～20%',
-        'theme': theme.get('sector'),
-        'count': theme.get('count'),
-        'avg_rs': theme.get('avg_rs'),
-        'actionable': actionable,
-        'pullback_watch': pullback_watch,
+        'theme': '、'.join(t.get('sector') or '' for t in themes),
+        'count': len(enriched),
+        'avg_rs': themes[0].get('avg_rs'),
+        'actionable': enriched,
+        'pullback_watch': [x for x in enriched if x.get('is_overheat')],
     }
 
 
-def _rs_select_top5(rows, leading_themes, reverse_rs=True, max_per_theme=3, limit=5):
-    """D 版第二步：優先從 Top-2 主流族群內挑 RS 最強／最弱（每族最多 max_per_theme 檔），
-    不足 limit 檔再從全市場其他合格股補齊並標記 pick_source='theme' | 'solo'"""
-    ordered = sorted(rows, key=lambda x: x['rs'], reverse=reverse_rs)
-    lead_set = {t['sector'] for t in (leading_themes or [])}
-    picked = []
-    picked_ids = set()
-    theme_cnt = {}
-
-    if lead_set:
-        for r in ordered:
-            if len(picked) >= limit:
-                break
-            sec = r.get('sector') or '其他'
-            if sec not in lead_set:
-                continue
-            if theme_cnt.get(sec, 0) >= max_per_theme:
-                continue
-            item = dict(r)
-            item['pick_source'] = 'theme'
-            picked.append(item)
-            picked_ids.add(r['id'])
-            theme_cnt[sec] = theme_cnt.get(sec, 0) + 1
-
+def _rs_select_top5(rows, leading_themes, reverse_rs=True, max_per_theme=None, limit=None):
+    """v7.26：取消前 5 強與每族上限，全部列出！依「首日突破／寶塔新翻買進優先 → RS」排序，主流改為標籤（主流#1／主流#2／單兵突破）"""
+    lead_rank = {t['sector']: idx + 1 for idx, t in enumerate(leading_themes or [])}
+    if reverse_rs:
+        ordered = sorted(rows, key=lambda x: (1 if x.get('is_first_breakout') else 0, x['rs']), reverse=True)
+    else:
+        ordered = sorted(rows, key=lambda x: x['rs'])
+    out = []
     for r in ordered:
-        if len(picked) >= limit:
+        if limit is not None and len(out) >= limit:
             break
-        if r['id'] in picked_ids:
-            continue
         item = dict(r)
-        item['pick_source'] = 'solo'
-        picked.append(item)
-        picked_ids.add(r['id'])
-
-    return picked
+        sec = r.get('sector') or '其他'
+        rk = lead_rank.get(sec)
+        if rk:
+            item['pick_source'] = 'theme'
+            item['theme_rank'] = f'主流#{rk}'
+            item['is_mainstream'] = True
+        else:
+            item['pick_source'] = 'solo'
+            item['theme_rank'] = '單兵突破'
+            item['is_mainstream'] = False
+        out.append(item)
+    return out
 
 
 def _rs_calc_streak(c, direction='up', win=20):
@@ -9680,16 +10283,16 @@ def _rs_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=0.0, di
 
     if dc20_state == 1:
         regime = 'bull'
-        regime_label = '🟢 多頭做多'
-        action_note = '大盤 DC20 多頭：優先從 Top-2 多頭主流族群挑選創 20 日新高強勢股（每族上限 3 檔）；多單收盤跌破 MA20 或大盤 DC20 翻空強制清倉。'
+        regime_label = '🟢 大盤多頭｜建議倉位 60%～80%'
+        action_note = '大盤 DC20 多頭：全市場符合三條核心門檻（寶塔買進／持有＋站上 10MA＋成交值 ≥ 3,000 萬）全部列出，不設上限；出場紀律＝收盤破 10MA、寶塔轉賣出或 −7%。'
     elif is_struct_bear:
         regime = 'short'
-        regime_label = '🔴 結構空頭放空啟動'
-        action_note = '大盤 DC20 翻空且 EMA20 < EMA60：清光所有多單，開啟空頭雷達（優先從 Top-2 重災族群挑爆量 ≥1.5x 破 20 日低最弱股）；空單守 20 日高、+8% 硬停損，或大盤翻多立刻強補。'
+        regime_label = '🟠 大盤偏弱（結構空頭）｜建議小倉 10%～20%'
+        action_note = '大盤 DC20 翻空且 EMA20 < EMA60：多方名單照常列出、不降級不判避，改以小倉（10%～20%）操作並嚴守 10MA／寶塔轉賣出／−7% 出場紀律；跌深反彈請同步看「🔄 跌深反彈候選」。'
     else:
         regime = 'cash'
-        regime_label = '🟡 翻空清多抱現金'
-        action_note = '大盤 DC20 翻空但 EMA20 ≥ EMA60（多頭回檔）：清光所有多單、抱現金休息，暫不放空。'
+        regime_label = '🟡 大盤偏弱（回檔整理）｜建議小倉 15%～30%'
+        action_note = '大盤 DC20 翻空但 EMA20 ≥ EMA60：多方名單照常列出、不降級，建議倉位縮至 15%～30% 小倉操作，嚴守出場紀律。'
 
     market = {
         'close': round(ix_close, 2),
@@ -9712,6 +10315,7 @@ def _rs_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=0.0, di
     long_watches = []
     short_breakdowns = []
     short_watches = []
+    rebound_protected_ids = set(REBOUND_PCB_SET)
     scanned = 0
     liquid_cnt = 0
 
@@ -9726,11 +10330,11 @@ def _rs_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=0.0, di
         prev_close = float(c[-2])
         if np.isnan(close) or close <= 0 or float(v[-1]) <= 0:
             continue
-        # D 版低量點火放寬：20日均成交值 ≥ 5,000 萬 OR 今日成交值 ≥ 1 億（以未還原真實價×量計算）
+        # v7.26：基本流動性統一為 3,000 萬（今日成交值 ≥ 3,000 萬 OR 20 日均 ≥ 3,000 萬）
         turn = raw_c * v
         ma20_turn = float(np.nanmean(turn[-20:]))
         today_turn = float(turn[-1])
-        if np.isnan(ma20_turn) or (ma20_turn < 5e7 and today_turn < 1e8):
+        if (np.isnan(ma20_turn) or ma20_turn < 3e7) and today_turn < 3e7:
             continue
         liquid_cnt += 1
 
@@ -9757,16 +10361,36 @@ def _rs_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=0.0, di
         exit_stop = min(hi20, hard_stop_8pct)
         short_stop_pct = (exit_stop / close - 1.0) * 100.0
 
-        is_long_bo = bool(close > hi20)
+        # v7.26：多頭核心門檻改為「寶塔翻紅／持有 ＋ 收盤站上 10MA ＋ 流動性」，創 20 日高改為標籤
+        _, _t_act, _t_days = calc_signal(pd.Series(raw_c))
+        _tower_action = '新翻買進' if _t_act == '買進' else ('持有' if _t_act == '持有' else _t_act)
+        _is_nh20 = bool(close > hi20)
+        is_long_bo = bool((_t_act in ('買進', '持有')) and (not np.isnan(ma10)) and (close > ma10))
         is_short_bd = bool((close < lo20) and (vol_ratio >= 1.5))
 
-        bo_streak = _rs_calc_streak(c, 'up', 20) if is_long_bo else 0
+        bo_streak = _rs_calc_streak(c, 'up', 20) if _is_nh20 else 0
         bd_streak = _rs_calc_streak(c, 'down', 20) if (close < lo20) else 0
+        _is_first_bo = bool((_t_act == '買進') or (bo_streak == 1))
         ma20_risk = 'low' if dist_ma20_pct <= 12.0 else ('mid' if dist_ma20_pct <= 20.0 else 'high')
 
         nm, sec = meta_map.get(code, (code, '其他'))
         sec = _rs_resolve_theme(code, sec)
+        _win60 = raw_c[-60:] if len(raw_c) >= 60 else raw_c
+        _hi60 = float(np.nanmax(_win60)) if len(_win60) > 0 else float(raw_c[-1])
+        _drop60 = (float(raw_c[-1]) / _hi60 - 1.0) * 100.0 if _hi60 > 0 else 0.0
+        # v7.26：凡跌深 ≥20% 或 PCB 必掃皆保護，一律不列空方
+        _is_reb_prot = (code in REBOUND_PCB_SET) or (_drop60 <= -20.0)
+        if _is_reb_prot:
+            rebound_protected_ids.add(code)
         row = {
+            'rebound_candidate': _is_reb_prot,
+            'is_rebound': _is_reb_prot,
+            'rebound_note': '🔄 跌深反彈候選中，不列空方' if _is_reb_prot else '',
+            'tower_action': _tower_action,
+            'hold_days': int(_t_days),
+            'is_new_high_20': _is_nh20,
+            'is_first_breakout': _is_first_bo,
+            'is_overheat': bool(dist_ma20_pct > 15.0),
             'id': code,
             'name': nm,
             'sector': sec,
@@ -9799,30 +10423,33 @@ def _rs_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=0.0, di
         elif -3.0 <= dist_hi20_pct <= 0.0:
             long_watches.append(row)
 
-        if is_short_bd:
-            short_breakdowns.append(row)
-        elif (close < lo20) or (0.0 <= dist_lo20_pct <= 3.0):
-            short_watches.append(row)
+        # v7.24：跌深反彈候選（含全部 PCB 必掃名單）不因 RS 弱列為放空或避開
+        if not _is_reb_prot:
+            if is_short_bd:
+                short_breakdowns.append(row)
+            elif (close < lo20) or (0.0 <= dist_lo20_pct <= 3.0):
+                short_watches.append(row)
 
     long_breakouts.sort(key=lambda x: x['rs'], reverse=True)
     long_watches.sort(key=lambda x: x['rs'], reverse=True)
     short_breakdowns.sort(key=lambda x: x['rs'])
     short_watches.sort(key=lambda x: x['rs'])
 
-    leading_long_themes = _rs_pick_leading_themes(long_breakouts, reverse_rs=True, min_count=2, top_k=2)
-    leading_short_themes = _rs_pick_leading_themes(short_breakdowns, reverse_rs=False, min_count=2, top_k=2)
+    leading_long_themes = _rs_pick_leading_themes(long_breakouts, reverse_rs=True, min_count=2, top_k=5)
+    leading_short_themes = _rs_pick_leading_themes(short_breakdowns, reverse_rs=False, min_count=2, top_k=5)
 
-    long_top5 = _rs_select_top5(long_breakouts, leading_long_themes, reverse_rs=True, max_per_theme=3, limit=5)
-    short_top5 = _rs_select_top5(short_breakdowns, leading_short_themes, reverse_rs=False, max_per_theme=3, limit=5)
+    long_top5 = _rs_select_top5(long_breakouts, leading_long_themes, reverse_rs=True, max_per_theme=None, limit=None)
+    short_top5 = _rs_select_top5(short_breakdowns, leading_short_themes, reverse_rs=False, max_per_theme=None, limit=None)
 
-    breakout_sectors = _rs_summarize_sectors(long_breakouts, reverse_rs=True, limit=20)  # v7.19
-    breakdown_sectors = _rs_summarize_sectors(short_breakdowns, reverse_rs=False, limit=20)  # v7.19
+    breakout_sectors = _rs_summarize_sectors(long_breakouts, reverse_rs=True, limit=None)  # v7.26: 不設上限
+    breakdown_sectors = _rs_summarize_sectors(short_breakdowns, reverse_rs=False, limit=None)  # v7.26: 不設上限
 
-    counter_trend_probe = _rs_build_counter_trend_probe(market, leading_long_themes)  # v7.20
+    counter_trend_probe = _rs_build_counter_trend_probe(market, leading_long_themes)  # v7.26
 
     return {
         'ok': True,
-        'engine_version': 'D',
+        'version': 'v7.26',
+        'engine_version': 'D-v7.26',
         'scan_mode': disc['scan_mode'],
         'data_date': data_date,
         'market': market,
@@ -9832,9 +10459,10 @@ def _rs_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=0.0, di
         'breakout_sectors': breakout_sectors,
         'breakdown_sectors': breakdown_sectors,
         'long_top5': long_top5,
-        'long_watch5': long_watches[:5],
+        'long_watch5': long_watches,
         'short_top5': short_top5,
-        'short_watch5': short_watches[:5],
+        'short_watch5': short_watches,
+        'rebound_protected_ids': sorted(rebound_protected_ids),
         'stats': {
             'scan_mode': disc['scan_mode'],
             'full_market_count': disc['full_market_count'],
@@ -9925,8 +10553,8 @@ def _rs_scan_job(extra_codes, extra_key, refresh):
                 except Exception:
                     sub = None
                 if sub is not None and len(sub) >= 61:
-                    # 只保留計算所需的最小欄位（Close／RawClose／Volume），降低記憶體
-                    stock_frames[c] = sub[['Close', 'RawClose', 'Volume']].copy()
+                    _cols = [x for x in ['High', 'Low', 'Close', 'RawClose', 'Volume'] if x in sub.columns]
+                    stock_frames[c] = sub[_cols].copy()
             del df
             gc.collect()
             st['done'] = min(len(tickers), k + len(chunk))
@@ -9957,6 +10585,10 @@ def _rs_scan_job(extra_codes, extra_key, refresh):
             raise RuntimeError('Yahoo Finance 暫時無法取得個股日線，請稍後再試')
 
         st['stage'] = '歸納 Top-2 主流與計算 RS 排名…'
+        try:
+            _RS_FRAMES_CACHE.update({'t': time.time(), 'twii_df': twii_df, 'stock_frames': dict(stock_frames), 'meta_map': dict(meta_map), 'disc_info': disc_info})
+        except Exception:
+            pass
         res = _rs_compute_from_frames(
             twii_df, stock_frames, meta_map,
             elapsed_sec=time.time() - t0,
@@ -10039,6 +10671,1282 @@ def api_rs_radar():
         _threading.Thread(target=_rs_scan_job, args=(extra_codes, extra_key, refresh), daemon=True).start()
     return jsonify({'ok': True, 'state': 'running', 'stage': '正在抓取上市櫃全市場名單…',
                     'done': 0, 'total': 0, 'elapsed': 0})
+
+
+
+
+# ════════ v7.26：✅ 全市場買訊總表（GET /api/market-buy-table，支援 ?asof=YYYY-MM-DD 重播）════════
+_BT_CACHE = {}  # asof -> {'t': float, 'data': dict}
+_BT_LOCK = _threading.Lock()
+_BT_JOB = {'state': 'idle', 'stage': '', 'done': 0, 'total': 0, 't0': 0.0, 'error': '', 'running': False}
+
+
+def _buy_table_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=0.0, disc_info=None, asof=''):
+    """v7.26 全市場買訊總表核心計算（三條門檻：寶塔翻紅或持有＋收盤站上 10MA＋成交值 ≥ 3,000 萬；其餘全為標籤）"""
+    if twii_df is None or len(twii_df) < 25:
+        return {'ok': False, 'error': '無法取得足夠的加權指數 (^TWII) 歷史資料'}
+    if asof:
+        try:
+            cutoff = pd.to_datetime(asof)
+            twii_df = twii_df[twii_df.index <= cutoff]
+            sliced = {}
+            for code, df in stock_frames.items():
+                if df is not None and len(df) > 0:
+                    s = df[df.index <= cutoff]
+                    if len(s) >= 21:
+                        sliced[code] = s
+            stock_frames = sliced
+        except Exception:
+            pass
+    if len(twii_df) < 25:
+        return {'ok': False, 'error': f'截斷至 {asof} 後加權指數資料不足'}
+
+    ix_c = twii_df['RawClose'].values.astype(float) if 'RawClose' in twii_df.columns else twii_df['Close'].values.astype(float)
+    data_date = twii_df.index[-1].strftime('%Y-%m-%d')
+    ix_dc20 = _rs_calc_dc_state(ix_c, 20, 20)
+    dc20_state = int(ix_dc20[-1])
+    ema20 = float(pd.Series(ix_c).ewm(span=20, adjust=False).mean().iloc[-1])
+    ema60 = float(pd.Series(ix_c).ewm(span=60, adjust=False).mean().iloc[-1])
+    _, ix_act, _ = calc_signal(pd.Series(ix_c))
+    ix_close = float(ix_c[-1])
+    ix_prev = float(ix_c[-2]) if len(ix_c) >= 2 else ix_close
+    ix_chg = ((ix_close / ix_prev) - 1.0) * 100.0 if ix_prev > 0 else 0.0
+
+    if ix_act in ('買進', '持有') and dc20_state == 1:
+        light_label, sug_pos, bcls = '🟢 大盤多頭（寶塔偏多＋DC20多頭）', '60%～80%', 'bull'
+    elif ix_act in ('買進', '持有'):
+        light_label, sug_pos, bcls = '🟡 大盤反彈／震盪（寶塔翻多・DC20未翻）', '30%～50%', 'mid'
+    elif ema20 >= ema60:
+        light_label, sug_pos, bcls = '🟠 大盤偏弱（回檔・寶塔' + ix_act + '）', '15%～30%（小倉）', 'weak'
+    else:
+        light_label, sug_pos, bcls = '🔴 大盤偏弱（結構空頭・寶塔' + ix_act + '）', '10%～20%（小倉試單）', 'bear'
+
+    market = {
+        'close': round(ix_close, 2),
+        'chg_pct': round(ix_chg, 2),
+        'tower_status': '新翻買進' if ix_act == '買進' else ix_act,
+        'dc20_state': dc20_state,
+        'ema20': round(ema20, 2),
+        'ema60': round(ema60, 2),
+        'light_label': light_label,
+        'suggested_position': sug_pos,
+        'banner_cls': bcls,
+    }
+
+    rows = []
+    scanned = 0
+    for code, df in stock_frames.items():
+        if df is None or len(df) < 21:
+            continue
+        scanned += 1
+        c = df['Close'].values.astype(float)
+        raw_c = df['RawClose'].values.astype(float) if 'RawClose' in df.columns else c
+        v = df['Volume'].values.astype(float)
+        close = float(raw_c[-1])
+        prev_close = float(raw_c[-2])
+        if np.isnan(close) or close <= 0 or float(v[-1]) <= 0:
+            continue
+        turn = raw_c * v
+        ma20_turn = float(np.nanmean(turn[-20:]))
+        today_turn = float(turn[-1])
+        if (np.isnan(ma20_turn) or ma20_turn < 3e7) and today_turn < 3e7:
+            continue
+        ma10 = float(np.nanmean(raw_c[-10:]))
+        if np.isnan(ma10) or close <= ma10:
+            continue
+        _, raw_act, hold_days = calc_signal(pd.Series(raw_c))
+        if raw_act not in ('買進', '持有'):
+            continue
+
+        ma20 = float(np.nanmean(raw_c[-20:]))
+        dist_ma20 = (close / ma20 - 1.0) * 100.0 if ma20 > 0 else 0.0
+        hi20 = float(np.nanmax(c[-21:-1])) if len(c) >= 21 else float(np.nanmax(c[:-1]))
+        is_nh20 = bool(float(c[-1]) > hi20)
+        bo_streak = _rs_calc_streak(c, 'up', 20) if is_nh20 else 0
+        is_first = bool((raw_act == '買進') or (bo_streak == 1))
+
+        c20 = float(c[-21]) if len(c) >= 21 else float(c[0])
+        c60 = float(c[-61]) if len(c) >= 61 else float(c[0])
+        rs20 = (float(c[-1]) / c20 - 1.0) * 100.0 if c20 > 0 else 0.0
+        rs60 = (float(c[-1]) / c60 - 1.0) * 100.0 if c60 > 0 else 0.0
+        rs = 0.5 * rs20 + 0.5 * rs60
+
+        ma5_v = float(np.nanmean(v[-6:-1])) if len(v) >= 6 else float(np.nanmean(v[-5:]))
+        vol_ratio = float(v[-1]) / ma5_v if (ma5_v and ma5_v > 0) else 0.0
+        chg_pct = (close / prev_close - 1.0) * 100.0 if prev_close > 0 else 0.0
+
+        win60 = raw_c[-60:] if len(raw_c) >= 60 else raw_c
+        hi60 = float(np.nanmax(win60))
+        drop60 = (close / hi60 - 1.0) * 100.0 if hi60 > 0 else 0.0
+        is_reb = bool((code in REBOUND_PCB_SET) or (drop60 <= -20.0))
+
+        h_today = float(df['High'].values[-1]) if 'High' in df.columns and float(df['High'].values[-1]) > 0 else close
+        prev2_hi = float(np.nanmax(raw_c[-2:]))
+        next_trigger = max(prev2_hi, h_today)
+        hard_stop = close * 0.93
+        stop_loss = max(ma10, hard_stop)
+        stop_type = '10MA' if ma10 >= hard_stop else '-7%'
+
+        nm, sec = meta_map.get(code, (code, '其他'))
+        sec = _rs_resolve_theme(code, sec)
+        s_date = df.index[-1].strftime('%Y-%m-%d')
+        stale_date = s_date if s_date != data_date else ''
+        tower_action = '新翻買進' if raw_act == '買進' else '持有'
+        tower_label = '新翻買進' if raw_act == '買進' else f'持有第 {max(1, int(hold_days))} 天'
+
+        rows.append({
+            'id': code,
+            'name': nm,
+            'sector': sec,
+            'close': round(close, 2),
+            'chg_pct': round(chg_pct, 2),
+            'tower_action': tower_action,
+            'hold_days': int(hold_days),
+            'tower_label': tower_label,
+            'is_new_high_20': is_nh20,
+            'breakout_streak': int(bo_streak),
+            'is_first_breakout': is_first,
+            'dist_ma20_pct': round(dist_ma20, 2),
+            'ma20_risk': 'low' if dist_ma20 <= 12.0 else ('mid' if dist_ma20 <= 20.0 else 'high'),
+            'is_overheat': bool(dist_ma20 > 15.0),
+            'vol_ratio': round(vol_ratio, 2),
+            'today_turnover_yi': round(today_turn / 1e8, 2),
+            'avg_turnover_yi': round(ma20_turn / 1e8, 2),
+            'rs': round(rs, 2),
+            'rs20': round(rs20, 2),
+            'rs60': round(rs60, 2),
+            'is_rebound': is_reb,
+            'rebound_candidate': is_reb,
+            'next_trigger': round(next_trigger, 2),
+            'stop_loss': round(stop_loss, 2),
+            'stop_type': stop_type,
+            'ma10': round(ma10, 2),
+            'ma20': round(ma20, 2),
+            'data_date': s_date,
+            'stale_date': stale_date,
+        })
+
+    leading = _rs_pick_leading_themes(rows, reverse_rs=True, min_count=2, top_k=5)
+    lead_rank = {t['sector']: idx + 1 for idx, t in enumerate(leading)}
+    for r in rows:
+        rk = lead_rank.get(r['sector'])
+        if rk:
+            r['theme_rank'] = f'主流#{rk}'
+            r['is_mainstream'] = True
+        else:
+            r['theme_rank'] = '單兵突破'
+            r['is_mainstream'] = False
+
+    rows.sort(key=lambda x: (1 if x['is_first_breakout'] else 0, x['rs']), reverse=True)
+    return {
+        'ok': True,
+        'version': 'v7.26',
+        'data_date': data_date,
+        'market': market,
+        'leading_themes': [{'sector': t['sector'], 'count': t['count'], 'avg_rs': t['avg_rs']} for t in leading],
+        'rows': rows,
+        'stats': {
+            'scanned': scanned,
+            'total_count': len(rows),
+            'new_buy_count': sum(1 for r in rows if r['tower_action'] == '新翻買進'),
+            'nh20_count': sum(1 for r in rows if r['is_new_high_20']),
+            'elapsed_sec': round(elapsed_sec, 1),
+            'cached': False,
+        },
+    }
+
+
+def _bt_scan_job(refresh, asof):
+    import gc
+    st = _BT_JOB
+    t0 = time.time()
+    try:
+        twii_df = None
+        stock_frames = None
+        meta_map = None
+        disc_info = None
+        if (not refresh) and _RS_FRAMES_CACHE.get('twii_df') is not None and (time.time() - _RS_FRAMES_CACHE.get('t', 0.0) < _RS_TTL):
+            twii_df = _RS_FRAMES_CACHE['twii_df']
+            stock_frames = dict(_RS_FRAMES_CACHE.get('stock_frames') or {})
+            meta_map = dict(_RS_FRAMES_CACHE.get('meta_map') or {})
+            disc_info = _RS_FRAMES_CACHE.get('disc_info')
+        else:
+            st['stage'] = '讀取全市場名單（成交值 ≥ 3,000 萬）…'
+            code_to_yf, meta_map, disc_info = _discover_dynamic_rs_universe(force=refresh)
+            yf_to_code = {yf_t: c for c, yf_t in code_to_yf.items()}
+            tickers = list(code_to_yf.values())
+            st['total'] = len(tickers)
+            st['done'] = 0
+            st['stage'] = '抓取大盤與全市場個股日線…'
+            raw = _rs_dl(['^TWII'])
+            twii_df = _rs_extract(raw, '^TWII')
+            del raw
+            gc.collect()
+            stock_frames = {}
+            for k in range(0, len(tickers), _RS_CHUNK):
+                chunk = tickers[k:k + _RS_CHUNK]
+                df = _rs_dl(chunk)
+                for sym in chunk:
+                    c = yf_to_code.get(sym)
+                    if not c:
+                        continue
+                    try:
+                        sub = _rs_extract(df, sym) if len(chunk) > 1 else _rs_clean_df(df)
+                    except Exception:
+                        sub = None
+                    if sub is not None and len(sub) >= 21:
+                        _cols = [x for x in ['High', 'Low', 'Close', 'RawClose', 'Volume'] if x in sub.columns]
+                        stock_frames[c] = sub[_cols].copy()
+                del df
+                gc.collect()
+                st['done'] = min(len(tickers), k + len(chunk))
+            if twii_df is not None and stock_frames:
+                _RS_FRAMES_CACHE.update({
+                    't': time.time(),
+                    'twii_df': twii_df,
+                    'stock_frames': dict(stock_frames),
+                    'meta_map': dict(meta_map),
+                    'disc_info': disc_info,
+                })
+        st['stage'] = '計算全市場買訊總表…'
+        res = _buy_table_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=time.time() - t0, disc_info=disc_info, asof=asof)
+        if not res.get('ok'):
+            raise RuntimeError(res.get('error') or '計算失敗')
+        with _BT_LOCK:
+            _BT_CACHE[asof] = {'t': time.time(), 'data': res}
+            st['state'] = 'ready'
+            st['stage'] = '完成'
+            st['error'] = ''
+    except Exception as ex:
+        with _BT_LOCK:
+            st['state'] = 'error'
+            st['error'] = str(ex)
+    finally:
+        with _BT_LOCK:
+            st['running'] = False
+
+
+@app.route('/api/market-buy-table', methods=['GET'])
+def api_market_buy_table():
+    """v7.26 唯讀 GET /api/market-buy-table：✅ 全市場買訊總表（背景掃描＋30分鐘快取，支援 ?asof=YYYY-MM-DD）"""
+    refresh = request.args.get('refresh', '').strip() in ('1', 'true', 'yes')
+    asof = request.args.get('asof', '').strip()
+    now = time.time()
+    st = _BT_JOB
+    with _BT_LOCK:
+        c_entry = _BT_CACHE.get(asof)
+        cached = c_entry is not None and (now - c_entry['t']) < _RS_TTL
+        if st['running']:
+            return jsonify({'ok': True, 'state': 'running', 'stage': st['stage'], 'done': st['done'],
+                            'total': st['total'], 'elapsed': int(now - st['t0'])})
+        if cached and not refresh:
+            out = dict(c_entry['data'])
+            s2 = dict(out.get('stats') or {})
+            s2['cached'] = True
+            s2['age_sec'] = int(now - c_entry['t'])
+            out['stats'] = s2
+            out['state'] = 'ready'
+            return jsonify(_clean(out))
+        st['running'] = True
+        st['state'] = 'running'
+        st['stage'] = '啟動全市場買訊掃描…'
+        st['done'] = 0
+        st['total'] = 0
+        st['t0'] = now
+        st['error'] = ''
+        _threading.Thread(target=_bt_scan_job, args=(refresh, asof), daemon=True).start()
+    return jsonify({'ok': True, 'state': 'running', 'stage': st['stage'], 'done': 0, 'total': 0, 'elapsed': 0})
+
+
+# ════════ v7.24：🔄 空頭跌深反彈・前主流回歸通道（唯讀 GET /api/rebound-radar）════════
+_REB_TTL = 1800
+_REB_LOCK = _threading.Lock()
+_REB_CACHE = {}  # key=asof ('' for latest) -> {'t': float, 'data': dict}
+_REB_JOB = {
+    'state': 'idle', 'stage': '', 'done': 0, 'total': 0, 't0': 0.0,
+    'error': '', 'running': False, 'asof': '', 'last_start': 0.0, 'err_served': False,
+}
+_RS_UNIV_YF_MAP = {c: (nm, yf_t) for c, nm, _, yf_t in RS_UNIVERSE}
+
+
+def _reb_discover_universe(force=False):
+    """動態組合跌深反彈候選下載池：全市場活躍股（_discover_dynamic_rs_universe）＋16大細分主題全體＋PCB必掃29檔"""
+    code_to_yf, meta_map, disc_info = _discover_dynamic_rs_universe(force=force)
+    ind_map = _IND.get('data') or {}
+    mv_by_id = {}
+    try:
+        u = _MV.get('data') or {}
+        for r in (u.get('rows') or []):
+            cid = str(r.get('id') or '').strip()
+            if cid:
+                mv_by_id[cid] = r
+    except Exception:
+        pass
+
+    must_codes = set(REBOUND_PCB_SET)
+    for th_codes in RS_FINE_THEMES.values():
+        must_codes.update(th_codes)
+
+    for c in sorted(must_codes):
+        if c in code_to_yf:
+            continue
+        if c in mv_by_id:
+            r = mv_by_id[c]
+            sfx = '.TW' if str(r.get('market') or '上市').strip() == '上市' else '.TWO'
+            code_to_yf[c] = f'{c}{sfx}'
+            nm = str(r.get('name') or c).strip()
+        elif c in _RS_UNIV_YF_MAP:
+            nm, yf_t = _RS_UNIV_YF_MAP[c]
+            code_to_yf[c] = yf_t
+        else:
+            yf_t = resolve_ticker(c)
+            code_to_yf[c] = yf_t
+            nm = c
+            try:
+                if twstock and c in twstock.codes:
+                    nm = getattr(twstock.codes[c], 'name', c) or c
+            except Exception:
+                pass
+        meta_map[c] = (nm, _rs_resolve_theme(c, ind_map.get(c) or ''))
+
+    return code_to_yf, meta_map, disc_info
+
+
+def _reb_detect_dynamic_themes(stock_frames, meta_map):
+    """檢查近 120 個交易日內，哪些細分主題曾進入 RS 前 2 名，動態併入核心前主流族群"""
+    active = list(REBOUND_CORE_THEMES)
+    dynamic_added = []
+    snapshots = [0, 20, 40, 60]
+    seen_top2 = set()
+    for back in snapshots:
+        theme_rs = {}
+        for code, df in stock_frames.items():
+            if df is None or len(df) < 61 + back:
+                continue
+            sub = df.iloc[:len(df) - back] if back > 0 else df
+            c = sub['Close'].values.astype(float)
+            if len(c) < 61 or c[-1] <= 0 or c[-21] <= 0 or c[-61] <= 0:
+                continue
+            rs = 0.5 * ((c[-1] / c[-21] - 1.0) * 100.0) + 0.5 * ((c[-1] / c[-61] - 1.0) * 100.0)
+            _, sec = meta_map.get(code, (code, '其他'))
+            sec = _rs_resolve_theme(code, sec)
+            if sec in RS_FINE_THEMES:
+                theme_rs.setdefault(sec, []).append(rs)
+        ranked = [
+            (th, float(np.mean(vals)))
+            for th, vals in theme_rs.items()
+            if len(vals) >= 2
+        ]
+        ranked.sort(key=lambda x: x[1], reverse=True)
+        for th, _ in ranked[:2]:
+            seen_top2.add(th)
+    for th in sorted(seen_top2):
+        if th not in active:
+            active.append(th)
+            dynamic_added.append(th)
+    return active, dynamic_added
+
+
+def _reb_calc_market(twii_df):
+    """大盤反彈觸發燈 (a)(b)(c)(d) ＋ 大盤跌深區背景燈（距 60 日高 ≥ 10%）"""
+    ix_c = twii_df['RawClose'].values.astype(float) if 'RawClose' in twii_df.columns else twii_df['Close'].values.astype(float)
+    n = len(ix_c)
+    ix_close = float(ix_c[-1])
+    ix_prev = float(ix_c[-2]) if n >= 2 else ix_close
+    ix_chg_pct = ((ix_close / ix_prev) - 1.0) * 100.0 if ix_prev > 0 else 0.0
+
+    win60 = ix_c[-60:] if n >= 60 else ix_c
+    hi60 = float(np.nanmax(win60))
+    drop_60hi_pct = (ix_close / hi60 - 1.0) * 100.0 if hi60 > 0 else 0.0
+    market_deep_drop = bool(drop_60hi_pct <= -10.0)
+
+    ma5_today = float(np.nanmean(ix_c[-5:])) if n >= 5 else ix_close
+    ma5_prev = float(np.nanmean(ix_c[-6:-1])) if n >= 6 else ix_prev
+    ma10 = float(np.nanmean(ix_c[-10:])) if n >= 10 else ix_close
+    ma20 = float(np.nanmean(ix_c[-20:])) if n >= 20 else ix_close
+    ma60 = float(np.nanmean(ix_c[-60:])) if n >= 60 else ix_close
+    ma60_prev5 = float(np.nanmean(ix_c[-65:-5])) if n >= 65 else ma60
+    is_track2 = bool((ix_close < ma60) or (ma60 < ma60_prev5))
+    track_label = '軌道二（非多頭／季線下或下彎）' if is_track2 else '軌道一（多頭趨勢）'
+
+    _, raw_act, _ = calc_signal(pd.Series(ix_c))
+    tower_map = {'買進': '新翻買進', '持有': '持有', '賣出': '新翻賣出', '空手': '空手'}
+    tower_status = tower_map.get(raw_act, raw_act)
+    prev2_hi = float(np.nanmax(ix_c[-3:-1])) if n >= 3 else ix_prev
+
+    # (a) 日線寶塔翻紅：收盤 > 前 2 日最高
+    cond_a = bool(raw_act == '買進' or ix_close > prev2_hi)
+    # (b) 加權單日漲 ≥ 1.5%
+    cond_b = bool(ix_chg_pct >= 1.5)
+    # (c) 加權 10 日跌幅 ≥ 5% 後，首日收盤站回 5MA
+    drop10_hit = False
+    if n >= 11:
+        ret10 = (ix_prev / float(ix_c[-11]) - 1.0) * 100.0 if ix_c[-11] > 0 else 0.0
+        peak10 = float(np.nanmax(ix_c[-11:-1]))
+        trough10 = float(np.nanmin(ix_c[-10:]))
+        dd10 = (trough10 / peak10 - 1.0) * 100.0 if peak10 > 0 else 0.0
+        drop10_hit = (ret10 <= -5.0) or (dd10 <= -5.0)
+    cond_c = bool(drop10_hit and (ix_close >= ma5_today) and (ix_prev < ma5_prev))
+    # (d) 第 3／4 類落底警戒（急跌極值：10日負乖離 ≤ -5% 或 RSI14 ≤ 30 且出現止穩／反彈，或 _MKT_CACHE 急跌極值）
+    bias10 = (ix_close / ma10 - 1.0) * 100.0 if ma10 > 0 else 0.0
+    try:
+        rsi14 = float(mk_rsi(pd.Series(ix_c), 14).iloc[-1])
+    except Exception:
+        rsi14 = 50.0
+    cond_d = bool((bias10 <= -5.0 or rsi14 <= 30.0) and ix_chg_pct > 0)
+    try:
+        if not cond_d and isinstance(_MKT_CACHE, dict):
+            mk_d = _MKT_CACHE.get('data') or {}
+            if '急跌極值' in str(mk_d.get('極值偵測') or ''):
+                cond_d = True
+    except Exception:
+        pass
+
+    all_conditions = [
+        {'code': 'a', 'hit': cond_a, 'label': f'(a) 日線寶塔翻紅（收盤 > 前2日高 {round(prev2_hi, 1)}）'},
+        {'code': 'b', 'hit': cond_b, 'label': f'(b) 加權單日漲 ≥ 1.5%（今 {ix_chg_pct:+.2f}%）'},
+        {'code': 'c', 'hit': cond_c, 'label': '(c) 10日跌 ≥ 5% 後首日站回 5MA'},
+        {'code': 'd', 'hit': cond_d, 'label': f'(d) 落底警戒（10日乖離 {bias10:+.1f}%／RSI {rsi14:.0f}）'},
+    ]
+    triggers = [c['label'] for c in all_conditions if c['hit']]
+    triggered = bool(len(triggers) > 0)
+    bg_label = f'📉 大盤跌深區（距60日高 {drop_60hi_pct:.1f}%）' if market_deep_drop else f'大盤距60日高 {drop_60hi_pct:.1f}%'
+
+    return {
+        'close': round(ix_close, 2),
+        'prev_close': round(ix_prev, 2),
+        'chg_pct': round(ix_chg_pct, 2),
+        'hi60': round(hi60, 2),
+        'drop_60hi_pct': round(drop_60hi_pct, 2),
+        'market_deep_drop': market_deep_drop,
+        'bg_label': bg_label,
+        'ma5': round(ma5_today, 2),
+        'ma20': round(ma20, 2),
+        'ma60': round(ma60, 2),
+        'is_track2': is_track2,
+        'track_label': track_label,
+        'tower_status': tower_status,
+        'prev2_hi': round(prev2_hi, 2),
+        'triggered': triggered,
+        'light_label': '🔄 大盤反彈觸發亮燈' if triggered else '⏳ 大盤反彈待觸發',
+        'triggers': triggers,
+        'all_conditions': all_conditions,
+    }
+
+
+def _reb_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=0.0, disc_info=None, asof=''):
+    if twii_df is None or len(twii_df) < 25:
+        return {'ok': False, 'error': '無法取得足夠的加權指數 (^TWII) 歷史資料'}
+
+    # 若指定 asof=YYYY-MM-DD（唯讀歷史重播），截斷所有 DataFrame 到 <= asof
+    if asof:
+        try:
+            cutoff = pd.to_datetime(asof)
+            twii_df = twii_df[twii_df.index <= cutoff]
+            sliced_frames = {}
+            for code, df in stock_frames.items():
+                if df is not None and len(df) > 0:
+                    s = df[df.index <= cutoff]
+                    if len(s) >= 21:
+                        sliced_frames[code] = s
+            stock_frames = sliced_frames
+        except Exception:
+            pass
+
+    if len(twii_df) < 25:
+        return {'ok': False, 'error': f'截斷至 {asof} 後加權指數資料不足'}
+
+    data_date = twii_df.index[-1].strftime('%Y-%m-%d')
+    market = _reb_calc_market(twii_df)
+    active_themes, dynamic_added = _reb_detect_dynamic_themes(stock_frames, meta_map)
+    active_theme_set = set(active_themes)
+
+    tower_map = {'買進': '新翻買進', '持有': '持有', '賣出': '新翻賣出', '空手': '空手'}
+    candidates = []
+    scanned = 0
+
+    for code, df in stock_frames.items():
+        if df is None or len(df) < 21:
+            continue
+        nm, raw_sec = meta_map.get(code, (code, '其他'))
+        sec = _rs_resolve_theme(code, raw_sec)
+        is_pcb_must = (code in REBOUND_PCB_SET)
+        is_prev_main = (sec in active_theme_set)
+        # v7.26：取消「僅限前主流族群」限制，全市場跌深股皆可進榜，前主流改為標籤
+        scanned += 1
+        raw_c = df['RawClose'].values.astype(float) if 'RawClose' in df.columns else df['Close'].values.astype(float)
+        v = df['Volume'].values.astype(float)
+        close = float(raw_c[-1])
+        prev_close = float(raw_c[-2])
+        if np.isnan(close) or close <= 0:
+            continue
+
+        chg_pct = (close / prev_close - 1.0) * 100.0 if prev_close > 0 else 0.0
+        win60 = raw_c[-60:] if len(raw_c) >= 60 else raw_c
+        hi60 = float(np.nanmax(win60))
+        lo60 = float(np.nanmin(win60))
+        drop_60hi_pct = (close / hi60 - 1.0) * 100.0 if hi60 > 0 else 0.0
+
+        ma20 = float(np.nanmean(raw_c[-20:]))
+        ma60 = float(np.nanmean(win60))
+        bias_ma20_pct = (close / ma20 - 1.0) * 100.0 if ma20 > 0 else 0.0
+        bias_ma60_pct = (close / ma60 - 1.0) * 100.0 if ma60 > 0 else 0.0
+
+        turn = raw_c * v
+        ma20_turn = float(np.nanmean(turn[-20:]))
+        today_turn = float(turn[-1])
+        avg_turn_yi = ma20_turn / 1e8 if not np.isnan(ma20_turn) else 0.0
+        today_turn_yi = today_turn / 1e8 if not np.isnan(today_turn) else 0.0
+
+        # v7.26：非 PCB 流動性由 2 億降為基本流動性 3,000 萬（今日或 20 日均 ≥ 3,000 萬）
+        meets_liq = bool(ma20_turn >= 3e7 or today_turn >= 3e7)
+        meets_drop = bool(drop_60hi_pct <= -20.0)
+        meets_criteria = bool(meets_liq and meets_drop)
+        if not is_pcb_must and not meets_criteria:
+            continue
+
+        if meets_criteria:
+            criteria_note = '前主流達標' if is_prev_main else '全市場達標'
+        else:
+            miss = []
+            if not meets_drop:
+                miss.append('跌幅<20%')
+            if not meets_liq:
+                miss.append('量<3000萬')
+            criteria_note = 'PCB必掃(' + '/'.join(miss) + ')'
+
+        # 跌深等級（依 2026-12-29 規格）
+        if drop_60hi_pct <= -50.0 and bias_ma20_pct <= -15.0:
+            drop_level, drop_rank, pos_pct = '極深', 3, '5%（極深，通道合計 ≤20%）'
+        elif drop_60hi_pct <= -30.0 and bias_ma20_pct <= -10.0:
+            drop_level, drop_rank, pos_pct = '深跌', 2, '4%（深跌，通道合計 ≤20%）'
+        else:
+            drop_level, drop_rank, pos_pct = '一般回檔', 1, '3%（一般，通道合計 ≤20%）'
+
+        # 5日量比（今日量／前5日均量）
+        ma5_v = float(np.nanmean(v[-6:-1])) if len(v) >= 6 else float(np.nanmean(v[-5:]))
+        if np.isnan(ma5_v) or ma5_v <= 0:
+            ma5_v = float(np.nanmean(v[-5:]))
+        vol_ratio_5d = float(v[-1]) / ma5_v if (ma5_v and ma5_v > 0) else 0.0
+
+        # 寶塔線狀態（沿用全站既有 calc_signal）
+        _, raw_act, hold_days = calc_signal(pd.Series(raw_c))
+        tower_status = tower_map.get(raw_act, raw_act)
+
+        today_trigger = float(np.nanmax(raw_c[-3:-1])) if len(raw_c) >= 3 else prev_close
+        next_trigger = float(np.nanmax(raw_c[-2:]))
+
+        is_limit_up = bool(chg_pct >= 9.5)
+        is_breakout_today = bool((tower_status == '新翻買進') or (close > today_trigger))
+
+        if is_limit_up:
+            status_code = 'limit_up'
+            status_tag = '🔒 漲停不追，等持有＋收跌'
+            trigger_price = today_trigger
+            prev2_low = float(np.nanmin(raw_c[-3:-1])) if len(raw_c) >= 3 else float(np.nanmin(raw_c[-2:]))
+        elif is_breakout_today and vol_ratio_5d >= 1.3:
+            status_code = 'triggered_vol'
+            status_tag = '🔥 今日已突破觸發（放量 ≥1.3x）'
+            trigger_price = today_trigger
+            prev2_low = float(np.nanmin(raw_c[-3:-1])) if len(raw_c) >= 3 else float(np.nanmin(raw_c[-2:]))
+        elif is_breakout_today:
+            status_code = 'triggered'
+            status_tag = f'🔥 今日已突破觸發（量比 {vol_ratio_5d:.2f}x）'
+            trigger_price = today_trigger
+            prev2_low = float(np.nanmin(raw_c[-3:-1])) if len(raw_c) >= 3 else float(np.nanmin(raw_c[-2:]))
+        elif tower_status == '持有' and chg_pct < 0:
+            status_code = 'hold_dip'
+            status_tag = '🟠 持有＋收跌 低接'
+            trigger_price = next_trigger
+            prev2_low = float(np.nanmin(raw_c[-2:]))
+        elif tower_status == '持有':
+            status_code = 'holding'
+            status_tag = '📈 寶塔持有續抱'
+            trigger_price = next_trigger
+            prev2_low = float(np.nanmin(raw_c[-2:]))
+        else:
+            status_code = 'waiting'
+            status_tag = '⏳ 待觸發'
+            trigger_price = next_trigger
+            prev2_low = float(np.nanmin(raw_c[-2:]))
+
+        stop_7pct = close * 0.93
+        stop_loss = max(prev2_low, stop_7pct) if prev2_low < close else stop_7pct
+        target_1 = ma20
+        target_2 = lo60 + 0.5 * (hi60 - lo60)
+
+        sort_score = abs(min(0.0, drop_60hi_pct)) * max(avg_turn_yi, 0.01)
+
+        candidates.append({
+            'id': code,
+            'name': nm,
+            'sector': sec,
+            'is_pcb_must': is_pcb_must,
+            'meets_criteria': meets_criteria,
+            'criteria_note': criteria_note,
+            'close': round(close, 2),
+            'chg_pct': round(chg_pct, 2),
+            'hi60': round(hi60, 2),
+            'lo60': round(lo60, 2),
+            'drop_60hi_pct': round(drop_60hi_pct, 2),
+            'bias_ma20_pct': round(bias_ma20_pct, 2),
+            'bias_ma60_pct': round(bias_ma60_pct, 2),
+            'drop_level': drop_level,
+            'drop_level_rank': drop_rank,
+            'avg_turnover_yi': round(avg_turn_yi, 2),
+            'today_turnover_yi': round(today_turn_yi, 2),
+            'vol_ratio_5d': round(vol_ratio_5d, 2),
+            'tower_status': tower_status,
+            'hold_days': int(hold_days),
+            'trigger_price': round(trigger_price, 2),
+            'today_trigger_price': round(today_trigger, 2),
+            'next_trigger_price': round(next_trigger, 2),
+            'status_code': status_code,
+            'status_tag': status_tag,
+            'prev2_low': round(prev2_low, 2),
+            'stop_loss': round(stop_loss, 2),
+            'target_1': round(target_1, 2),
+            'target_2': round(target_2, 2),
+            'position_advice': pos_pct,
+            'sort_score': round(sort_score, 2),
+        })
+
+    # 排序：極深 > 深跌 > 一般回檔；同等級內依「距 60 日高跌幅 × 流動性」由大到小
+    candidates.sort(key=lambda x: (x['drop_level_rank'], x['sort_score']), reverse=True)
+
+    ext_cnt = sum(1 for c in candidates if c['drop_level'] == '極深')
+    deep_cnt = sum(1 for c in candidates if c['drop_level'] == '深跌')
+    norm_cnt = sum(1 for c in candidates if c['drop_level'] == '一般回檔')
+    trig_cnt = sum(1 for c in candidates if c['status_code'] in ('limit_up', 'triggered_vol', 'triggered'))
+
+    return {
+        'ok': True,
+        'version': 'v7.24',
+        'data_date': data_date,
+        'asof': asof,
+        'market': market,
+        'active_themes': active_themes,
+        'dynamic_added_themes': dynamic_added,
+        'mantra': '盤前掛觸價＝前2日高；漲停不追，等持有＋收跌低接；破前2日低或−7%出；月線先減半',
+        'candidates': candidates,
+        'stats': {
+            'scanned': scanned,
+            'candidate_count': len(candidates),
+            'ext_count': ext_cnt,
+            'deep_count': deep_cnt,
+            'norm_count': norm_cnt,
+            'triggered_count': trig_cnt,
+            'elapsed_sec': round(elapsed_sec, 1),
+            'cached': False,
+            'age_sec': 0,
+        },
+    }
+
+
+def _reb_scan_job(refresh, asof):
+    import gc
+    st = _REB_JOB
+    t0 = time.time()
+    try:
+        st['stage'] = '整理前主流與 PCB 必掃名單…'
+        code_to_yf, meta_map, disc_info = _reb_discover_universe(force=refresh)
+
+        # 若 _RS_FRAMES_CACHE 仍在 15 分鐘內且非強制重抓，直接重用已下載好的日線，只補抓缺漏標的
+        twii_df = None
+        stock_frames = {}
+        if (not refresh) and _RS_FRAMES_CACHE.get('twii_df') is not None and (time.time() - _RS_FRAMES_CACHE.get('t', 0.0) < 900):
+            twii_df = _RS_FRAMES_CACHE['twii_df']
+            stock_frames = dict(_RS_FRAMES_CACHE.get('stock_frames') or {})
+            for k, v in (_RS_FRAMES_CACHE.get('meta_map') or {}).items():
+                meta_map.setdefault(k, v)
+
+        missing_codes = [c for c in code_to_yf if c not in stock_frames]
+        tickers = [code_to_yf[c] for c in missing_codes]
+        yf_to_code = {code_to_yf[c]: c for c in missing_codes}
+
+        st['total'] = len(tickers)
+        st['done'] = 0
+
+        if twii_df is None or len(twii_df) < 25:
+            st['stage'] = '抓取加權指數 (^TWII) 日線…'
+            raw = _rs_dl(['^TWII'])
+            twii_df = _rs_extract(raw, '^TWII')
+            del raw
+            gc.collect()
+
+        for k in range(0, len(tickers), _RS_CHUNK):
+            chunk = tickers[k:k + _RS_CHUNK]
+            st['stage'] = '抓取前主流與 PCB 必掃股日線…'
+            df = _rs_dl(chunk)
+            for sym in chunk:
+                c = yf_to_code.get(sym)
+                if not c:
+                    continue
+                try:
+                    sub = _rs_extract(df, sym) if len(chunk) > 1 else _rs_clean_df(df)
+                except Exception:
+                    sub = None
+                if sub is not None and len(sub) >= 21:
+                    stock_frames[c] = sub[['Close', 'RawClose', 'Volume']].copy()
+            del df
+            gc.collect()
+            st['done'] = min(len(tickers), k + len(chunk))
+
+        # 針對 .TW 抓不到但可能是上櫃 (.TWO) 的必掃／主題股補試一次
+        still_missing = [c for c in missing_codes if c not in stock_frames and code_to_yf.get(c, '').endswith('.TW')]
+        if still_missing:
+            two_syms = [f'{c}.TWO' for c in still_missing]
+            raw2 = _rs_dl(two_syms)
+            for c, sym in zip(still_missing, two_syms):
+                try:
+                    sub = _rs_extract(raw2, sym) if len(two_syms) > 1 else _rs_clean_df(raw2)
+                except Exception:
+                    sub = None
+                if sub is not None and len(sub) >= 21:
+                    stock_frames[c] = sub[['Close', 'RawClose', 'Volume']].copy()
+            del raw2
+            gc.collect()
+
+        if twii_df is not None and stock_frames:
+            _RS_FRAMES_CACHE.update({
+                't': time.time(),
+                'twii_df': twii_df,
+                'stock_frames': dict(stock_frames),
+                'meta_map': dict(meta_map),
+                'disc_info': disc_info,
+            })
+
+        st['stage'] = '計算跌深等級、寶塔訊號與觸發價…'
+        res = _reb_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=time.time() - t0, disc_info=disc_info, asof=asof)
+        if not res.get('ok'):
+            with _REB_LOCK:
+                st['state'] = 'error'
+                st['error'] = res.get('error') or '計算失敗'
+                st['running'] = False
+            return
+
+        with _REB_LOCK:
+            _REB_CACHE[asof] = {'t': time.time(), 'data': res}
+            st['state'] = 'ready'
+            st['running'] = False
+            st['error'] = ''
+    except Exception as e:
+        with _REB_LOCK:
+            st['state'] = 'error'
+            st['error'] = f'跌深反彈掃描失敗：{e}'
+            st['running'] = False
+
+
+@app.route('/api/rebound-radar', methods=['GET'])
+def api_rebound_radar():
+    """v7.24 唯讀 GET /api/rebound-radar：空頭跌深反彈・前主流回歸通道（背景執行緒＋30分鐘快取）"""
+    refresh = request.args.get('refresh', '0') == '1'
+    asof = (request.args.get('asof') or '').strip()
+    sync_mode = request.args.get('sync', '0') == '1'
+    now = time.time()
+
+    with _REB_LOCK:
+        cached = _REB_CACHE.get(asof)
+        if (not refresh) and cached and cached.get('data') and (now - cached['t'] < _REB_TTL):
+            out = dict(cached['data'])
+            out['state'] = 'ready'
+            st_d = dict(out.get('stats') or {})
+            st_d['cached'] = True
+            st_d['age_sec'] = int(now - cached['t'])
+            out['stats'] = st_d
+            return jsonify(_clean_json(out))
+
+        st = _REB_JOB
+        if st['running'] and (now - st['t0'] < 240):
+            return jsonify({
+                'ok': True, 'state': 'running',
+                'stage': st['stage'] or '掃描前主流候選中…',
+                'done': st['done'], 'total': st['total'],
+                'elapsed': int(now - st['t0']),
+            })
+
+        if (not refresh) and st['state'] == 'error' and (not st.get('err_served')) and (now - st['t0'] < 60):
+            st['err_served'] = True
+            return jsonify({'ok': False, 'state': 'error', 'error': st['error'] or '掃描失敗'})
+
+        st['state'] = 'running'
+        st['stage'] = '整理前主流與 PCB 必掃名單…'
+        st['done'] = 0
+        st['total'] = 0
+        st['t0'] = now
+        st['running'] = True
+        st['last_start'] = now
+        st['error'] = ''
+        st['err_served'] = False
+        st['asof'] = asof
+
+    if sync_mode:
+        _reb_scan_job(refresh, asof)
+        with _REB_LOCK:
+            cached = _REB_CACHE.get(asof)
+            if cached and cached.get('data'):
+                out = dict(cached['data'])
+                out['state'] = 'ready'
+                return jsonify(_clean_json(out))
+            return jsonify({'ok': False, 'state': 'error', 'error': _REB_JOB.get('error') or '掃描失敗'})
+
+    _threading.Thread(target=_reb_scan_job, args=(refresh, asof), daemon=True).start()
+    return jsonify({
+        'ok': True, 'state': 'running',
+        'stage': '整理前主流與 PCB 必掃名單…',
+        'done': 0, 'total': 0, 'elapsed': 0,
+    })
+
+
+
+# ════════ v7.25：🔥 族群同步點火雷達（唯讀 GET /api/ignition-radar，支援 ?asof=YYYY-MM-DD）════════
+_IGN_TTL = 1800
+_IGN_LOCK = _threading.Lock()
+_IGN_CACHE = {}       # key -> (ts, data)
+_IGN_JOB = {'status': 'idle', 'stage': '', 'done': 0, 'total': 0, 't0': 0.0, 'error': ''}
+_IGN_MV_CACHE = {}    # 'YYYY-MM-DD' -> {'rows': [...], 'date_twse': ..., 'date_tpex': ...}
+
+
+def _ign_mv_twse_date(date_str):
+    """抓指定日期（YYYY-MM-DD）上市全市場收盤行情（MI_INDEX 唯讀）"""
+    ymd = date_str.replace('-', '')
+    try:
+        r = http_requests.get(
+            'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX',
+            params={'date': ymd, 'type': 'ALLBUT0999', 'response': 'json'},
+            headers=_MV_UA, timeout=20,
+        )
+        j = r.json()
+        if j.get('stat') != 'OK':
+            return [], ''
+        tbl = None
+        for t in (j.get('tables') or []):
+            flds = [str(x).strip() for x in (t.get('fields') or [])]
+            if '證券代號' in flds and '收盤價' in flds and '成交股數' in flds:
+                tbl = t
+                break
+        if not tbl:
+            return [], ''
+        ix = {str(k).strip(): i for i, k in enumerate(tbl['fields'])}
+        out = []
+        for row in (tbl.get('data') or []):
+            code = str(row[ix['證券代號']]).strip()
+            if not _mv_common(code):
+                continue
+            c = _mv_num(row[ix['收盤價']])
+            v = _mv_num(row[ix['成交股數']]) or 0
+            if c is None or c <= 0 or v <= 0:
+                continue
+            hi = _mv_num(row[ix.get('最高價', -1)]) if '最高價' in ix else c
+            lo = _mv_num(row[ix.get('最低價', -1)]) if '最低價' in ix else c
+            sign_raw = str(row[ix.get('漲跌(+/-)', -1)]) if '漲跌(+/-)' in ix else ''
+            diff = _mv_num(row[ix.get('漲跌價差', -1)]) if '漲跌價差' in ix else 0.0
+            if diff is None:
+                diff = 0.0
+            ch = -abs(diff) if ('-' in sign_raw) else (abs(diff) if ('+' in sign_raw) else 0.0)
+            prev = c - ch
+            if prev <= 0:
+                continue
+            pct = round(ch / prev * 100.0, 2)
+            out.append({
+                'id': code, 'name': str(row[ix['證券名稱']]).strip(), 'market': '上市',
+                'close': c, 'high': hi or c, 'low': lo or c, 'prev': round(prev, 2),
+                'change': ch, 'pct': pct, 'shares': v,
+            })
+        return out, date_str
+    except Exception:
+        return [], ''
+
+
+def _ign_mv_tpex_date(date_str):
+    """抓指定日期（YYYY-MM-DD）上櫃全市場收盤行情（TPEX 唯讀）"""
+    ymd_slash = date_str.replace('-', '/')
+    try:
+        r = http_requests.get(
+            'https://www.tpex.org.tw/www/zh-tw/afterTrading/otc',
+            params={'date': ymd_slash, 'type': 'EW', 'response': 'json'},
+            headers=_MV_UA, timeout=20,
+        )
+        j = r.json()
+        tbls = j.get('tables') or []
+        if not tbls or not tbls[0].get('data'):
+            return [], ''
+        t = tbls[0]
+        ix = {str(k).strip(): i for i, k in enumerate(t['fields'])}
+        out = []
+        for row in t['data']:
+            code = str(row[ix['代號']]).strip()
+            if not _mv_common(code):
+                continue
+            c = _mv_num(row[ix['收盤']])
+            ch = _mv_num(row[ix['漲跌']])
+            v = _mv_num(row[ix['成交股數']]) or 0
+            if c is None or ch is None or c <= 0 or v <= 0:
+                continue
+            prev = c - ch
+            if prev <= 0:
+                continue
+            hi = _mv_num(row[ix['最高']]) if '最高' in ix else c
+            lo = _mv_num(row[ix['最低']]) if '最低' in ix else c
+            pct = round(ch / prev * 100.0, 2)
+            out.append({
+                'id': code, 'name': str(row[ix['名稱']]).strip(), 'market': '上櫃',
+                'close': c, 'high': hi or c, 'low': lo or c, 'prev': round(prev, 2),
+                'change': ch, 'pct': pct, 'shares': v,
+            })
+        return out, date_str
+    except Exception:
+        return [], ''
+
+
+def _ign_mv_on_date(asof_str=None, force=False):
+    """取得全市場收盤快照：無 asof 沿用 _mv_universe()；有 asof 抓該日官方上市＋上櫃行情"""
+    if not asof_str:
+        u = _mv_universe(force=force) or {}
+        d = max(u.get('date_twse') or '', u.get('date_tpex') or '')
+        return u.get('rows') or [], d, 'live'
+    if (not force) and asof_str in _IGN_MV_CACHE:
+        c = _IGN_MV_CACHE[asof_str]
+        return c['rows'], c['date'], c['mode']
+    with _MvTPE(max_workers=2) as ex:
+        f1 = ex.submit(_ign_mv_twse_date, asof_str)
+        f2 = ex.submit(_ign_mv_tpex_date, asof_str)
+        tw, d1 = f1.result()
+        tp, d2 = f2.result()
+    rows = tw + tp
+    if rows:
+        _IGN_MV_CACHE[asof_str] = {'rows': rows, 'date': asof_str, 'mode': 'official_asof'}
+        return rows, asof_str, 'official_asof'
+    return [], asof_str, 'empty'
+
+
+def _ign_eval_stock_on_pos(df, pos):
+    """在 DataFrame 第 pos 列（0-based）檢查是否符合固定點火門檻：
+    1. 當日漲幅 ≥ +3%
+    2. 當日量 ≥ 前5日（不含當日）均量 2 倍
+    3. 收盤站上 10MA
+    4. 當日成交值 ≥ 3,000 萬
+    回傳 dict 或 None（門檻固定，絕不事後調參）"""
+    if df is None or pos < 10 or pos >= len(df):
+        return None
+    try:
+        closes = df['Close'].values
+        raw_closes = df['RawClose'].values if 'RawClose' in df.columns else closes
+        vols = df['Volume'].values
+        highs = df['High'].values if 'High' in df.columns else raw_closes
+        lows = df['Low'].values if 'Low' in df.columns else raw_closes
+
+        c0 = float(closes[pos])
+        c1 = float(closes[pos - 1])
+        rc0 = float(raw_closes[pos])
+        v0 = float(vols[pos])
+        if c0 <= 0 or c1 <= 0 or rc0 <= 0 or v0 <= 0:
+            return None
+
+        chg_pct = (c0 - c1) / c1 * 100.0
+        if chg_pct < 3.0:
+            return None
+
+        turnover = rc0 * v0
+        if turnover < 30_000_000:
+            return None
+
+        v5_prev = vols[pos - 5:pos]
+        if len(v5_prev) < 5:
+            return None
+        avg5 = float(v5_prev.mean())
+        if avg5 <= 0:
+            return None
+        vr5 = v0 / avg5
+        # v7.26：量比 ≥ 2x 改為標籤，不再刪除個股
+        is_vol_burst = bool(vr5 >= 2.0)
+
+        ma10 = float(closes[pos - 9:pos + 1].mean())
+        if not (c0 > ma10):
+            return None
+
+        ma20 = float(closes[pos - 19:pos + 1].mean()) if pos >= 19 else ma10
+        dist_ma20 = (c0 - ma20) / ma20 * 100.0 if ma20 > 0 else 0.0
+
+        win20 = closes[max(0, pos - 19):pos + 1]
+        hi20 = float(win20.max())
+        is_nh20 = bool(c0 >= hi20 - 1e-9)
+        dist_hi20 = (c0 - hi20) / hi20 * 100.0 if hi20 > 0 else 0.0
+
+        h0 = float(highs[pos]) if float(highs[pos]) > 0 else rc0
+        l0 = float(lows[pos]) if float(lows[pos]) > 0 else rc0
+        trig = round(h0, 2)
+        stop = round(max(l0, trig * 0.93), 2)
+        return {
+            'close': round(rc0, 2),
+            'chg_pct': round(chg_pct, 2),
+            'vol_ratio_5d': round(vr5, 2),
+            'is_vol_burst': is_vol_burst,
+            'vol_tag': '🔥 爆量≥2x' if is_vol_burst else f'量比 {vr5:.2f}x',
+            'turnover_yi': round(turnover / 1e8, 2),
+            'dist_ma20_pct': round(dist_ma20, 2),
+            'is_new_high_20': is_nh20,
+            'dist_high20_pct': round(dist_hi20, 2),
+            'trigger_price': trig,
+            'stop_loss': stop,
+            'pos_size': '3～5%',
+        }
+    except Exception:
+        return None
+
+
+def _ign_dl_frames(codes, code_to_yf, stock_frames, st=None, stage_label='抓取候選股日線…'):
+    import gc as _ign_gc
+    missing = [c for c in codes if c not in stock_frames and c in code_to_yf]
+    if not missing:
+        return
+    tickers = [code_to_yf[c] for c in missing]
+    yf_to_code = {code_to_yf[c]: c for c in missing}
+    if st is not None:
+        st['total'] = len(tickers)
+        st['done'] = 0
+    for k in range(0, len(tickers), _RS_CHUNK):
+        chunk = tickers[k:k + _RS_CHUNK]
+        if st is not None:
+            st['stage'] = stage_label
+        df = _rs_dl(chunk)
+        for sym in chunk:
+            c = yf_to_code.get(sym)
+            if not c:
+                continue
+            try:
+                sub = _rs_extract(df, sym) if len(chunk) > 1 else _rs_clean_df(df)
+            except Exception:
+                sub = None
+            if sub is not None and len(sub) >= 12:
+                cols = [x for x in ['High', 'Low', 'Close', 'RawClose', 'Volume'] if x in sub.columns]
+                stock_frames[c] = sub[cols].copy()
+        del df
+        _ign_gc.collect()
+        if st is not None:
+            st['done'] = min(len(tickers), k + len(chunk))
+
+
+def _compute_ignition_radar(asof_str=None, force=False, st=None, preloaded_frames=None):
+    """v7.25 族群同步點火雷達核心計算（固定門檻，全市場動態掃描，支援 ?asof=YYYY-MM-DD 重播）"""
+    t0 = time.time()
+    if st is not None:
+        st['stage'] = '讀取全市場行情與官方產業別…'
+    ind_map = {}
+    try:
+        m, _ = _ind_map(wait=12)
+        ind_map = m or {}
+    except Exception:
+        ind_map = _IND.get('data') or {}
+
+    rows, data_date, mv_mode = _ign_mv_on_date(asof_str=asof_str, force=force)
+    if not rows:
+        return {'ok': False, 'error': '無法取得 %s 的全市場行情（可能為非交易日或尚未收盤）' % (asof_str or '今日')}
+
+    # 建立全市場代號→名稱／族群／yf代號 與 各族群可交易檔數
+    code_to_yf = {}
+    meta_map = {}
+    theme_codes = {}
+    cand_codes = []
+    mv_by_code = {}
+    for r in rows:
+        c = str(r.get('id') or '').strip()
+        if not _mv_common(c):
+            continue
+        cl = float(r.get('close') or 0)
+        sh = float(r.get('shares') or 0)
+        if cl <= 0 or sh <= 0:
+            continue
+        nm = str(r.get('name') or c).strip()
+        mkt = str(r.get('market') or '上市')
+        th = _rs_resolve_theme(c, ind_map.get(c, ''))
+        code_to_yf[c] = f'{c}.TWO' if mkt == '上櫃' else f'{c}.TW'
+        meta_map[c] = (nm, th, mkt)
+        theme_codes.setdefault(th, []).append(c)
+        mv_by_code[c] = r
+        turnover = cl * sh
+        pct = float(r.get('pct') or 0)
+        if pct >= 3.0 and turnover >= 30_000_000:
+            cand_codes.append(c)
+
+    # 準備日線框架（支援外部傳入預載快取以加速多日重播）
+    if preloaded_frames is not None:
+        stock_frames = preloaded_frames
+    else:
+        stock_frames = {}
+        if (not force) and _RS_FRAMES_CACHE.get('stock_frames') and (time.time() - _RS_FRAMES_CACHE['t'] < _RS_TTL):
+            for k, v in _RS_FRAMES_CACHE['stock_frames'].items():
+                if 'High' in v.columns and 'Low' in v.columns:
+                    stock_frames[k] = v
+        _ign_dl_frames(cand_codes, code_to_yf, stock_frames, st=st, stage_label='抓取當日強勢出量候選股日線…')
+
+    asof_ts = pd.Timestamp(data_date) if data_date else None
+
+    # 計算當日點火股
+    ignited_by_theme = {}
+    total_ignited = 0
+    for c in cand_codes:
+        df = stock_frames.get(c)
+        if df is None or len(df) < 12:
+            continue
+        sub = df[df.index <= asof_ts] if asof_ts is not None else df
+        if len(sub) < 12:
+            continue
+        # 確認最後一根日期與目標資料日一致（允許 Yahoo 未更新時最多差 0 天）
+        if asof_ts is not None and sub.index[-1].strftime('%Y-%m-%d') != data_date:
+            continue
+        ev = _ign_eval_stock_on_pos(sub, len(sub) - 1)
+        if ev is None:
+            continue
+        nm, th, mkt = meta_map[c]
+        ev.update({'id': c, 'name': nm, 'theme': th, 'market': mkt})
+        ignited_by_theme.setdefault(th, []).append(ev)
+        total_ignited += 1
+
+    # v7.26：個股點火成立即全數列出！族群同步（≥3檔或≥30%且≥2檔）改為加分標籤，取消每族前 3 限制
+    qual_themes = []
+    for th, lst in ignited_by_theme.items():
+        n_ign = len(lst)
+        n_trd = len(theme_codes.get(th, []))
+        ratio = (n_ign / n_trd) if n_trd > 0 else 0.0
+        if n_ign >= 3:
+            rule = '🔥 族群同步點火（≥3檔）'
+        elif n_ign >= 2 and ratio >= 0.30:
+            rule = '🔥 族群同步點火（達30%且≥2檔）'
+        else:
+            rule = '單兵／少數點火（個股達標即列）'
+        qual_themes.append((th, lst, n_trd, ratio, rule))
+
+    # 補齊點火族群內其餘股票的日線，以準確計算「前 5 日是否點火 / 連續點火 N 日」
+    if qual_themes and preloaded_frames is None:
+        extra_codes = []
+        for th, _, _, _, _ in qual_themes:
+            tc = theme_codes.get(th, [])
+            if len(tc) > 45:
+                tc = sorted(tc, key=lambda x: float(mv_by_code[x].get('close', 0)) * float(mv_by_code[x].get('shares', 0)), reverse=True)[:45]
+            for c in tc:
+                if c not in stock_frames:
+                    extra_codes.append(c)
+        if extra_codes:
+            _ign_dl_frames(extra_codes, code_to_yf, stock_frames, st=st, stage_label='檢查點火族群前5日紀錄…')
+
+    # 計算每個點火族群的前 5 個交易日狀態（首日點火 vs 連續點火 N 日）
+    ignited_themes_out = []
+    for th, lst, n_trd, ratio, rule in qual_themes:
+        # 蒐集該族群前 5 日（k=1..5）的點火檔數
+        tc = theme_codes.get(th, [])
+        prev_counts = {k: 0 for k in range(1, 6)}
+        for c in tc:
+            df = stock_frames.get(c)
+            if df is None or len(df) < 17:
+                continue
+            sub = df[df.index <= asof_ts] if asof_ts is not None else df
+            if len(sub) < 17:
+                continue
+            if asof_ts is not None and sub.index[-1].strftime('%Y-%m-%d') != data_date:
+                continue
+            last_p = len(sub) - 1
+            for k in range(1, 6):
+                if _ign_eval_stock_on_pos(sub, last_p - k) is not None:
+                    prev_counts[k] += 1
+
+        def _th_hit(cnt):
+            return (cnt >= 3) or (cnt >= 2 and n_trd > 0 and (cnt / n_trd) >= 0.30)
+
+        prev_hits = [k for k in range(1, 6) if _th_hit(prev_counts[k])]
+        first_day = (len(prev_hits) == 0)
+        streak = 1
+        for k in range(1, 6):
+            if _th_hit(prev_counts[k]):
+                streak += 1
+            else:
+                break
+        if first_day:
+            status_tag = '🔥 首日點火'
+        elif streak >= 2:
+            status_tag = f'連續點火 {streak} 日'
+        else:
+            status_tag = '近5日再點火'
+
+        lst_sorted = sorted(lst, key=lambda x: (x['chg_pct'], x['vol_ratio_5d']), reverse=True)
+        avg_chg = round(sum(x['chg_pct'] for x in lst_sorted) / len(lst_sorted), 2)
+        ignited_themes_out.append({
+            'theme': th,
+            'ignited_count': len(lst_sorted),
+            'tradable_count': n_trd,
+            'ignited_ratio_pct': round(ratio * 100.0, 1),
+            'avg_chg_pct': avg_chg,
+            'trigger_rule': rule,
+            'first_day': first_day,
+            'streak_days': streak,
+            'status_tag': status_tag,
+            'top3': lst_sorted,
+            'stocks': lst_sorted,
+            'all_ids': [x['id'] for x in lst_sorted],
+        })
+
+    ignited_themes_out.sort(key=lambda x: (x['ignited_count'], x['avg_chg_pct']), reverse=True)
+    return {
+        'ok': True,
+        'version': 'v7.26',
+        'data_date': data_date,
+        'mv_mode': mv_mode,
+        'full_market_count': len(code_to_yf),
+        'candidate_count': len(cand_codes),
+        'total_ignited_stocks': total_ignited,
+        'ignited_themes': ignited_themes_out,
+        'elapsed_sec': round(time.time() - t0, 1),
+        'note': '全市場動態掃描（16大細分主題＋官方產業別，不寫死名單）；點火門檻固定（漲≥3%、5日量比≥2x、收>10MA、成交值≥3,000萬）。',
+    }
+
+
+def _ign_bg_worker(force=False):
+    global _IGN_JOB
+    try:
+        res = _compute_ignition_radar(asof_str=None, force=force, st=_IGN_JOB)
+        with _IGN_LOCK:
+            if res.get('ok'):
+                _IGN_CACHE['live'] = (time.time(), res)
+            _IGN_JOB['status'] = 'done' if res.get('ok') else 'error'
+            _IGN_JOB['error'] = res.get('error', '')
+    except Exception as ex:
+        with _IGN_LOCK:
+            _IGN_JOB['status'] = 'error'
+            _IGN_JOB['error'] = str(ex)
+
+
+@app.route('/api/ignition-radar', methods=['GET'])
+def api_ignition_radar():
+    """v7.25 唯讀 GET /api/ignition-radar：🔥 族群同步點火雷達（背景執行緒＋30分鐘快取，支援 ?asof=YYYY-MM-DD）"""
+    asof = (request.args.get('asof') or '').strip()
+    refresh = request.args.get('refresh', '').strip() in ('1', 'true', 'yes')
+    if asof:
+        if not _re.fullmatch(r'\d{4}-\d{2}-\d{2}', asof):
+            return jsonify({'ok': False, 'error': 'asof 格式須為 YYYY-MM-DD'}), 400
+        ck = 'asof:' + asof
+        with _IGN_LOCK:
+            c = _IGN_CACHE.get(ck)
+        if c and (not refresh) and (time.time() - c[0] < _IGN_TTL):
+            return jsonify(_clean_json(c[1]))
+        res = _compute_ignition_radar(asof_str=asof, force=refresh)
+        if res.get('ok'):
+            with _IGN_LOCK:
+                _IGN_CACHE[ck] = (time.time(), res)
+        return jsonify(_clean_json(res))
+
+    with _IGN_LOCK:
+        c = _IGN_CACHE.get('live')
+        if c and (not refresh) and (time.time() - c[0] < _IGN_TTL):
+            return jsonify(_clean_json(c[1]))
+        if _IGN_JOB['status'] == 'running' and (time.time() - _IGN_JOB['t0'] < 180):
+            return jsonify({
+                'ok': True, 'status': 'running',
+                'stage': _IGN_JOB['stage'], 'done': _IGN_JOB['done'], 'total': _IGN_JOB['total'],
+                'elapsed': int(time.time() - _IGN_JOB['t0']),
+            })
+        _IGN_JOB.update({'status': 'running', 'stage': '啟動族群同步點火背景掃描…', 'done': 0, 'total': 0, 't0': time.time(), 'error': ''})
+    _threading.Thread(target=_ign_bg_worker, args=(refresh,), daemon=True).start()
+    return jsonify({'ok': True, 'status': 'running', 'stage': '啟動族群同步點火背景掃描…', 'done': 0, 'total': 0, 'elapsed': 0})
 
 
 @app.route('/')
@@ -11242,6 +13150,239 @@ def api_shan_intraday():
         return jsonify(_clean_json(res))
     except Exception as ex:
         return jsonify({'ok': False, 'state': 'error', 'symbol': sym, 'error': '計算失敗：' + str(ex)}), 500
+
+
+# ════════ v7.25：🚦 姍姊期貨多空燈（唯讀 GET /api/futures-light；台指期近月日夜盤合併）════════
+_FL_CACHE = {}
+_FL_LOCK = _sh_threading.Lock()
+
+
+def _fl_slope5(c, n, look=5, thresh=0.01):
+    """對照前 look 根（預設 5 根）判定均線方向：翻揚／走平／下彎"""
+    a = _sh_sma_last(c, n, 0)
+    b = _sh_sma_last(c, n, look)
+    if a is None or b is None or b == 0:
+        return None, None, None
+    diff = a - b
+    pct = diff / abs(b) * 100.0
+    d = '翻揚' if pct > thresh else ('下彎' if pct < -thresh else '走平')
+    return d, diff, round(pct, 4)
+
+
+def _fl_tower(bars, p=0):
+    """沿用寶塔線狀態機（收盤突破前2根高翻紅、跌破前2根低翻綠，介於之間維持原方向）"""
+    if not bars or len(bars) < 3:
+        return {'tower_state': '資料不足', 'tower_dir': '中性', 'tower_hi2': None, 'tower_lo2': None}
+    cs = [float(b['c']) for b in bars]
+    pos = False
+    for j in range(2, len(cs) - 1):
+        ph = max(cs[j - 1], cs[j - 2])
+        pl = min(cs[j - 1], cs[j - 2])
+        if (not pos) and cs[j] > ph:
+            pos = True
+        elif pos and cs[j] < pl:
+            pos = False
+    pos_prev = pos
+    c0 = cs[-1]
+    ph0 = max(cs[-2], cs[-3])
+    pl0 = min(cs[-2], cs[-3])
+    if (not pos_prev) and c0 > ph0:
+        st, dr = '翻紅買訊', '多'
+    elif pos_prev and c0 < pl0:
+        st, dr = '翻綠賣訊', '空'
+    elif pos_prev:
+        st, dr = '續紅偏多', '多'
+    else:
+        st, dr = '續綠偏空', '空'
+    return {'tower_state': st, 'tower_dir': dr, 'tower_hi2': _sh_num(ph0, p), 'tower_lo2': _sh_num(pl0, p)}
+
+
+def _fl_tf_row(bars, p, label):
+    """單一週期（60分／15分／5分）：22T 布林（上中下、中軌方向、開口）＋ KD 9/3/3 ＋ TOWER ＋ 一行判讀"""
+    c = [b['c'] for b in bars]
+    row = {
+        'label': label,
+        'bars': len(bars),
+        'last_bar': bars[-1]['t'].strftime('%m-%d %H:%M') if bars else None,
+        'close': _sh_num(c[-1], p) if c else None,
+    }
+    bbv = _sh_bb(c, n=22, k=2)
+    if bbv:
+        u, m, l = bbv
+        bw = _sh_bb_series_bw(c, n=22)
+        mid_dir, _, _ = _fl_slope5(c, 22, look=3, thresh=0.02)
+        bw_now = bw[-1] if bw else None
+        bw_5 = bw[-6] if len(bw) >= 6 else None
+        if bw_now is not None and bw_5 is not None and bw_5 > 0:
+            bb_open = '開口擴大' if bw_now > bw_5 * 1.05 else ('開口收斂' if bw_now < bw_5 * 0.95 else '帶寬持平')
+        else:
+            bb_open = '資料不足'
+        pb = _sh_num((c[-1] - l) / (u - l) * 100.0, 0) if u > l else None
+        bb_pos = ('突破上軌外' if pb is not None and pb > 100 else '貼近上軌' if pb is not None and pb >= 80 else
+                  '跌破下軌外' if pb is not None and pb < 0 else '貼近下軌' if pb is not None and pb <= 20 else
+                  '中軌之上' if pb is not None and pb >= 50 else '中軌之下')
+        row.update({
+            'bb_up': _sh_num(u, p), 'bb_mid': _sh_num(m, p), 'bb_lo': _sh_num(l, p),
+            'bb_mid_dir': mid_dir or '走平', 'bb_bw_pct': _sh_num(bw_now, 2),
+            'bb_bw_5ago_pct': _sh_num(bw_5, 2), 'bb_open': bb_open, 'pctB': pb, 'bb_pos': bb_pos,
+        })
+    if len(bars) >= 9:
+        K, D = _sh_kd(bars, n=9)
+        row['K'] = _sh_num(K[-1], 1)
+        row['D'] = _sh_num(D[-1], 1)
+        row['kd_state'] = _sh_kd_state(K, D)
+    tw = _fl_tower(bars, p=p)
+    row.update(tw)
+
+    # 一行判讀
+    if bbv:
+        above = c[-1] >= bbv[1]
+        md = row.get('bb_mid_dir') or '走平'
+        op = row.get('bb_open') or ''
+        td = tw.get('tower_dir') or '中性'
+        if above and md == '翻揚':
+            bias = '多方強勢' if td == '多' else '偏多震盪'
+        elif (not above) and md == '下彎':
+            bias = '空方主導' if td == '空' else '偏空反彈'
+        elif above and md == '下彎':
+            bias = '反彈遇壓、先看震盪'
+        elif (not above) and md == '翻揚':
+            bias = '多頭回測支撐'
+        else:
+            bias = '區間震盪'
+        row['read'] = '價在中軌%s、中軌%s、%s，TOWER %s → %s' % ('上' if above else '下', md, op, tw['tower_state'], bias)
+    else:
+        row['read'] = 'K 棒不足 22 根，暫無法判讀布林'
+    return row
+
+
+def _fl_compute(sym, b5, notes=None):
+    """計算姍姊期貨多空燈（60分 240T/120T + 60/15/5分 22T布林/KD/TOWER）"""
+    p = 2 if sym == 'NYF' else 0
+    b60 = _sh_resample(b5, 60)
+    b15 = _sh_resample(b5, 15)
+    last = b5[-1]
+    price = last['c']
+    c60 = [b['c'] for b in b60]
+
+    ma240 = _sh_sma_last(c60, 240, 0)
+    ma120 = _sh_sma_last(c60, 120, 0)
+    ma240_dir, ma240_diff5, ma240_pct5 = _fl_slope5(c60, 240, look=5, thresh=0.01)
+    ma120_dir, ma120_diff5, ma120_pct5 = _fl_slope5(c60, 120, look=5, thresh=0.01)
+
+    degraded = ''
+    if ma240 is None or ma240_dir is None:
+        light = 'neutral'
+        light_label = '🟡 中性（60分 K 不足 245 根，降級計算）'
+        defense_label = '120T 觀察位'
+        rule_text = '60分 K 僅 %d 根（需 245 根算 240T 方向），目前僅供參考 120T（%s）與多週期布林。' % (len(b60), _sh_fmt(ma120, p) if ma120 else '—')
+        degraded = '60分 K 數量不足 245 根（目前 %d 根），已降級顯示可取得的指標。' % len(b60)
+    elif ma240_dir == '翻揚':
+        light = 'bull'
+        light_label = '🔴 波段多頭確認'
+        defense_label = '多單防守位'
+        rule_text = '60分 240T（%s）翻揚，波段多頭確認；120T（%s）為多單防守位，收 60 分 K 跌破且站不回就出場、不追多。' % (_sh_fmt(ma240, p), _sh_fmt(ma120, p))
+    elif ma240_dir == '下彎':
+        light = 'bear'
+        light_label = '🟢 波段偏空'
+        defense_label = '反彈壓力位'
+        rule_text = '60分 240T（%s）下彎，波段偏空；120T（%s）／240T（%s）視為反彈壓力，不追多。' % (_sh_fmt(ma240, p), _sh_fmt(ma120, p), _sh_fmt(ma240, p))
+    else:
+        light = 'neutral'
+        light_label = '🟡 中性'
+        defense_label = '多空分界'
+        rule_text = '60分 240T（%s）走平，波段中性；以 120T（%s）與 240T（%s）作為轉折觀察分界。' % (_sh_fmt(ma240, p), _sh_fmt(ma120, p), _sh_fmt(ma240, p))
+
+    m60_trend = {
+        'bars_60m': len(b60),
+        'ma240': _sh_num(ma240, p),
+        'ma240_dir': ma240_dir or '資料不足',
+        'ma240_diff5': _sh_num(ma240_diff5, p),
+        'ma240_pct5': ma240_pct5,
+        'ma120': _sh_num(ma120, p),
+        'ma120_dir': ma120_dir or '資料不足',
+        'ma120_diff5': _sh_num(ma120_diff5, p),
+        'price_vs_120': ('之上' if (ma120 is not None and price >= ma120) else '之下') if ma120 is not None else '—',
+        'price_vs_240': ('之上' if (ma240 is not None and price >= ma240) else '之下') if ma240 is not None else '—',
+        'diff_120': _sh_num(price - ma120, p) if ma120 is not None else None,
+        'diff_240': _sh_num(price - ma240, p) if ma240 is not None else None,
+    }
+    tfs = [
+        _fl_tf_row(b60, p, '60分K'),
+        _fl_tf_row(b15, p, '15分K'),
+        _fl_tf_row(b5, p, '5分K'),
+    ]
+    notes = notes or {}
+    out = {
+        'ok': True,
+        'state': 'ready',
+        'version': 'v7.25',
+        'symbol': sym,
+        'name': _SH_FUT.get(sym, sym),
+        'price': _sh_num(price, p),
+        'decimals': p,
+        'last_bar': last['t'].strftime('%Y-%m-%d %H:%M'),
+        'session': '夜盤' if last.get('night') else '日盤',
+        'light': light,
+        'light_label': light_label,
+        'defense_label': defense_label,
+        'rule_text': rule_text,
+        'degraded_note': degraded,
+        'm60_trend': m60_trend,
+        'timeframes': tfs,
+        'bars_5m': len(b5),
+        'contract': notes.get('contract') or '',
+        'source': '期交所逐筆檔（近月連續，日夜盤合併）＋ mis.taifex 即時1分K',
+        'generated_at': _sh_now().strftime('%Y-%m-%d %H:%M:%S'),
+    }
+    if notes.get('live_missing'):
+        out['live_warning'] = '⚠ 期交所即時 1 分K 暫時抓不到，資料停在 ' + last['t'].strftime('%m-%d %H:%M')
+    return out
+
+
+@app.route('/api/futures-light', methods=['GET'])
+def api_futures_light():
+    """v7.25 唯讀 GET /api/futures-light：🚦 姍姊期貨多空燈（支援 ?symbol=MTX|TMF|NYF 與 ?asof=YYYY-MM-DD HH:MM）"""
+    sym = _sh_norm_symbol(request.args.get('symbol', 'MTX'))
+    if sym not in _SH_FUT:
+        sym = 'MTX'
+    refresh = request.args.get('refresh', '').strip() in ('1', 'true', 'yes')
+    asof = (request.args.get('asof') or '').strip()
+    try:
+        _sh_ensure_hist(refresh=refresh)
+        with _SH_HIST_LOCK:
+            have = bool(_SH_HIST['data'].get(sym))
+            prog = {'stage': _SH_HIST['stage'], 'done': _SH_HIST['done'], 'total': _SH_HIST['total'],
+                    'elapsed': int(time.time() - (_SH_HIST['t0'] or time.time())), 'error': _SH_HIST['error'],
+                    'state': _SH_HIST['state']}
+        if not have:
+            if prog['state'] == 'error':
+                return jsonify({'ok': False, 'state': 'error', 'symbol': sym, 'error': '期交所歷史資料載入失敗：' + (prog['error'] or '')})
+            return jsonify(dict({'ok': True, 'state': 'running', 'symbol': sym, 'name': _SH_FUT[sym]}, **prog))
+
+        ck = f'{sym}:{asof}'
+        with _FL_LOCK:
+            c = _FL_CACHE.get(ck)
+        if c and (not refresh) and (time.time() - c[0] < _SH_FUT_TTL):
+            return jsonify(_clean_json(c[1]))
+
+        b5, notes, _ = _sh_futures_bars(sym)
+        if asof:
+            try:
+                asof_dt = _sh_dt.datetime.strptime(asof, '%Y-%m-%d %H:%M') if ' ' in asof else _sh_dt.datetime.strptime(asof + ' 23:59', '%Y-%m-%d %H:%M')
+            except Exception:
+                return jsonify({'ok': False, 'error': 'asof 格式須為 YYYY-MM-DD 或 YYYY-MM-DD HH:MM'}), 400
+            b5 = [b for b in b5 if b['t'] <= asof_dt]
+        if len(b5) < 30:
+            return jsonify({'ok': False, 'state': 'error', 'symbol': sym, 'error': '期貨分時資料不足（%d 根）' % len(b5)})
+
+        res = _fl_compute(sym, b5, notes=notes)
+        with _FL_LOCK:
+            _FL_CACHE[ck] = (time.time(), res)
+        return jsonify(_clean_json(res))
+    except Exception as ex:
+        return jsonify({'ok': False, 'state': 'error', 'symbol': sym, 'error': '計算失敗：' + str(ex)}), 500
+
 
 if __name__ == '__main__':
     app.run()

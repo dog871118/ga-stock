@@ -1,3 +1,32 @@
+# v7.32 追加（12/31 夜盤規則，已核准）：今日操作結論加入壓力區試單空／支撐區試單多與布林進出場規則：
+#   燈號 🔴 波段多頭時，不再因為燈號而禁止放空；壓力區試單空可用小倉（約 1/3 倉）逆著燈號做，方向一致才用正常倉位。做多在支撐區對稱。
+#   (R6) 壓力區試單空：區間＝min(15分 22T 上軌, 江波圖 +0.5D) ～ 江波圖 +1D（現價仍在 +1D 之下）；(R10) 先掛單在壓力區等，不等跌破才追。
+#        停損＝+1D 上方一個緩衝，若上影高點更高則放在上影高點上方。鏡像：支撐區試單多＝max(15分 22T 下軌, −0.5D) ～ −1D，停損在 −1D 下方。
+#   (R7) 上軌下壓：最近一根已收完的 15分或 5分 K，最高價突破該週期 22T 上軌、收盤回到上軌之下；目標先看 15分中軌，再看 15分下軌。鏡像：下軌撐起。
+#   (R8) 分批：空單之後價格站回 15分中軌先停利；多口時中軌先出一半，其餘看 15分下軌。多單對稱。
+#   (R9) 只有在壓力區內進場的空單，且 30分、60分下軌開口（帶寬擴大且下軌下彎）時，才留單看 30分、60分下軌。多單對稱看上軌。
+#   (R11) 15分下軌跌破後，下一個目標換到 30分下軌，再來是 60分下軌。多單對稱。
+#   後端新增 tf_detail（60／30／15／5 分：最近已收完 K 棒的高低收與當時 22T 上下軌、上下軌前一根值、帶寬是否擴大）與 m30_22t；
+#   30分 K 由 5分 K 每 6 根合成。既有 timeframes 陣列、燈號與其他欄位不變；舊盤後快照沒有 tf_detail 時，以上規則只顯示可由江波圖算出的部分。
+# v7.32：布林期貨多空燈新增「🎯 今日操作結論」與網頁版「🌊 江波圖關卡」，並加入 5分 240T 回測觀察：
+#   (1) 今日操作結論：放在分頁最上方，由前端綜合四層已載入資料（多空燈 FL，含盤後快照；日均線 AV 目前選擇的夜盤／日盤）自動產生一句結論＋方向／倉位、進場區、停損、停利（分批）、什麼情況不做：
+#       ① 60分 240T 燈號決定做哪一邊（🔴 多頭只做多拉回、🟢 偏空只空反彈、🟡 中性倉位減半並看 120T／240T）；
+#       ② 當盤日均線 vs 多空線與燈號同向＝正常倉位，不一致＝不開新倉並寫出要等站回／跌回的日均線價位；
+#       ③ 15分是否在 22T 中軌之上／下、5分寶塔紅／黑作為進場確認；④ 硬停損用日均線 ± 緩衝，波段最後防線用 60分 120T，停利到下一個江波圖關卡先出一半、其餘以 15分中軌移動停損。
+#       乖離大時明確寫不追與等待的關卡；進場只在江波圖關卡 ± 緩衝內，兩關之間不進場。PDF 最上方同步加入此結論。
+#   (2) 江波圖關卡：網頁新增表格（公式與 PDF 相同：D＝本盤高點或低點距多空線較遠的距離；+1D／+0.5D／多空線／−0.5D／−1D），標出現價位於哪兩關之間、上方與下方最近關卡，並附「一關一關看」規則。
+#   (3) 5分 240T：後端 /api/futures-light 新增 m5_240 欄位（5分 K 240 根均線與方向，需至少 245 根）；走平時顯示「5分 240T（X）走平：價格常回測這條線」，距離合理時列入操作結論參考。舊盤後快照沒有此欄位時不顯示，按重新計算後才有。
+#       既有燈號判定、日均線狀態、JSON 既有欄位與其他分頁完全不變。v7.32 已包含 v7.30 PDF 按鈕與 v7.31 日均線實務說明。
+# v7.31：「📏 日均線 vs 多空線」說明改為依當盤實際數字撰寫，並著重實務操作：
+#   (1) 說明（explain）：寫出價格比日均線高／低多少、日均線比多空線高／低多少、日均線方向與近 5 根變化、本盤最高／最低與時間，
+#       並以乖離百分比判斷力道（|價格−日均線|÷價格 ≥ 0.6% 為「乖離大」、0.2～0.6% 為「乖離正常」、< 0.2% 為「貼近日均線」），
+#       例如價格遠低於下彎的日均線＝空方強勢但不追空；同一狀態的日盤與夜盤會因數字不同而顯示不同內容。
+#   (2) 建議（action）：給出具體價位——空方狀態：反彈到日均線附近（日均線−緩衝～日均線）站不回才空、停損、第一目標本盤低點與延伸目標、
+#       做多條件（站回日均線且日均線翻揚，或收復多空線）、手上多單先出場或減碼；多方狀態對稱；警戒／回檔狀態給出不開新倉與轉強轉弱的分界價。
+#       緩衝＝max(價格 0.1%, 3 個跳動點)，依跳動點取整（台指期 1 點、0050 期貨 0.05 元）。已收盤的盤改寫為「本盤已收盤…下一盤參考」。
+#       有日均線穿越紀錄時，附上穿越時間與當時價格。
+#   (3) 每一盤新增 stretch（乖離標籤）、stretch_pct、buffer、plan（操作步驟清單）欄位；既有欄位、狀態判定、emoji、顏色與門檻完全不變。
+#       v7.30 的「📄 存成 PDF」按鈕保留，PDF 會直接帶入新的說明與建議。
 # v7.30：布林期貨多空燈新增「📄 存成 PDF」按鈕：純前端將目前畫面資料整理成 A4 單頁報告並開啟列印，可另存 PDF；
 #   不新增後端路由或相依套件，原有燈號判定、訊號算法與門檻完全不變。
 # v7.29：改名 ＋ 修正「Too Many Requests」讀取失敗：
@@ -2831,7 +2860,7 @@ button.rs-heat-pill.short.active{background:rgba(48,209,88,.38);color:#fff;borde
 
 <div class="hdr">
   <div class="hdr-top">
-    <div class="logo">天天STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.30</span></div>
+    <div class="logo">天天STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.32</span></div>
     <div class="hdr-btns" id="trackBtns">
       <button class="hbtn" onclick="toggleSigHelp()">❔ 說明</button>
       <button class="hbtn" id="btnLoad" onclick="loadCloud()">⬇ 載雲端</button>
@@ -7897,6 +7926,17 @@ function flPdfReport(D,A,sessionKey,now){
     +((D.from_snapshot)?('<div class="snapshot">'+e(D.snapshot_label||('📦 盤後快照，產生時間 '+(D.snapshot_time||D.generated_at||'—')+'（台北時間）'))+'</div>'):'')
     +'</header>';
   h+='<div class="hero '+cls(D.light)+'"><div class="light">'+e(label)+'</div><div class="price"><span>現價</span><b>'+f(D.price)+'</b></div></div>';
+  try{  // v7.32：今日操作結論放在 PDF 最上方
+    const R32=fl32Decision(D,A,sessionKey);
+    if(R32 && R32.headline){
+      h+='<section class="decision"><h2>🎯 今日操作結論</h2><p class="note first"><b>'+e(R32.headline)+'</b></p>'
+        +(R32.lines&&R32.lines.length?('<ul>'+R32.lines.map(x=>'<li>'+e(x)+'</li>').join('')+'</ul>'):'')+'</section>';
+    }
+  }catch(err32){}
+  try{
+    const m5p=fl32M5Text(D);
+    if(m5p) h+='<p class="note small">'+e(m5p)+'</p>';
+  }catch(err32b){}
   if(D.degraded_note) h+='<div class="warn">⚠ '+e(D.degraded_note)+'</div>';
   if(D.live_warning) h+='<div class="warn">'+e(D.live_warning)+'</div>';
 
@@ -7963,11 +8003,21 @@ function flPdfReport(D,A,sessionKey,now){
     h+='<section><h2>江波圖關卡 <small>'+e(jLabel)+'</small></h2><table class="grid5"><tr>'
       +'<th>+1D</th><th>+0.5D</th><th class="mid">多空線</th><th>−0.5D</th><th>−1D</th></tr><tr>'
       +[1,0.5,0,-0.5,-1].map(k=>'<td class="level'+(k===0?' mid':'')+'">'+f(ref+k*dist)+'</td>').join('')
-      +'</tr></table><p class="note small">D＝'+f(dist)+'（本盤高點或低點距多空線較遠的距離）｜本盤最高 '+f(hi)+'｜最低 '+f(lo)+'</p></section>';
+      +'</tr></table><p class="note small">D＝'+f(dist)+'（本盤高點或低點距多空線較遠的距離）｜本盤最高 '+f(hi)+'｜最低 '+f(lo)+'</p>';
+    try{
+      const J32=fl32Jiangbo(D,S);
+      if(J32 && J32.price!=null){
+        let pos='現價 '+f(J32.price)+' '+J32.pos;
+        if(J32.above) pos+='｜上方最近關卡 '+J32.above.name+' '+f(J32.above.v);
+        if(J32.below) pos+='｜下方最近關卡 '+J32.below.name+' '+f(J32.below.v);
+        h+='<p class="note small">'+e(pos)+'　｜　一關一關看：到關卡看反應，兩關之間不進場；突破 ±1D 以新極端值重算。</p>';
+      }
+    }catch(err32c){}
+    h+='</section>';
   }
 
   h+='<footer>'+(D.source?('<div>資料來源：'+e(D.source)+(D.generated_at?('｜資料產生時間 '+e(D.generated_at)+'（台北時間）'):'')+'</div>'):'')
-    +'<div class="foot"><b>僅供分析參考，非投資建議</b><span>天天STOCK v7.30</span></div></footer>';
+    +'<div class="foot"><b>僅供分析參考，非投資建議</b><span>天天STOCK v7.32</span></div></footer>';
 
   const css='@page{size:A4 portrait;margin:9mm}'
     +'*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
@@ -7981,7 +8031,7 @@ function flPdfReport(D,A,sessionKey,now){
     +'.hero{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:9px 0 0;padding:9px 13px;border:1.5px solid;border-radius:7px}'
     +'.bull{background:#fff0f0;border-color:#d9534f;color:#b91c1c}.bear{background:#edf8f0;border-color:#3c9b57;color:#137333}.neutral{background:#fff9e6;border-color:#c9a227;color:#805b00}'
     +'.light{font-size:25pt;font-weight:800;line-height:1.2}.price{text-align:right;white-space:nowrap;color:#111}.price span{display:block;font-size:10pt;color:#444}.price b{font-size:23pt;line-height:1.1}'
-    +'section{margin-top:11px;break-inside:avoid;page-break-inside:avoid}'
+    +'section{margin-top:8px;break-inside:avoid;page-break-inside:avoid}'
     +'h2{font-size:13pt;line-height:1.3;margin:0 0 5px;padding-left:7px;border-left:4px solid #1e3a5f;color:#17365d}'
     +'h2 small{font-size:10pt;font-weight:400;color:#444;margin-left:6px}'
     +'table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center}'
@@ -7991,6 +8041,7 @@ function flPdfReport(D,A,sessionKey,now){
     +'.small,td small{font-size:9pt;color:#444}.warn{color:#8a4b00;font-size:10pt;margin-top:4px}'
     +'.tf{break-inside:avoid;page-break-inside:avoid}.sub td{text-align:left;background:#fafafa;font-size:10pt;padding:3px 7px;border-bottom:1.5px solid #aeb8c4}'
     +'.level{font-size:13pt;font-weight:700}.mid{background:#fff6d6}'
+    +'.decision{margin-top:8px;padding:6px 9px;border:1.5px solid #1e3a5f;border-radius:7px;background:#f7fafc}.decision ul{margin:2px 0 0 16px;padding:0;font-size:9pt;line-height:1.28}.decision h2{margin-bottom:3px}'
     +'footer{margin-top:12px;padding-top:6px;border-top:1px solid #aaa;font-size:9pt;color:#444}'
     +'.foot{display:flex;justify-content:space-between;gap:8px;margin-top:2px;font-size:10.5pt;color:#111}'
     +'.tools{max-width:192mm;margin:0 auto 14px;padding:10px 12px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:7px;font-size:14px;line-height:1.6}'
@@ -8064,6 +8115,389 @@ function saveFuturesLightPdf(){
   }catch(err){ alert('無法開啟列印視窗，請允許此網站開啟彈出式視窗後再按一次'); }
 }
 
+
+// ════════ v7.32：🎯 今日操作結論 ＋ 江波圖關卡（網頁）＋ 5分 240T ════════
+// 全部在前端由已載入的多空燈（FL，含盤後快照）與日均線（AV）資料計算，不新增後端路由；不改任何既有判定。
+function fl32Num(x){ return x!=null && x!=='' && typeof x!=='boolean' && isFinite(Number(x)); }
+function fl32Tick(sym){ return sym==='NYF'?0.05:1; }
+function fl32Round(x,sym){ const t=fl32Tick(sym); return Math.floor(Number(x)/t+0.5)*t; }
+function fl32Fmt(x,dec){ return fl32Num(x)?Number(x).toLocaleString('en-US',{minimumFractionDigits:dec,maximumFractionDigits:dec}):'—'; }
+function fl32Buffer(price,sym,S){
+  if(S && fl32Num(S.buffer) && Number(S.buffer)>0) return Number(S.buffer);
+  const t=fl32Tick(sym);
+  const b=fl32Round(Math.max(Math.abs(Number(price))*0.001,3*t),sym);
+  return b>=t?b:t;
+}
+function fl32Session(D,A,sessionKey){
+  if(!(A && A.ok && A.sessions && (!D || !D.symbol || A.symbol===D.symbol))) return null;
+  const pick=(sessionKey && A.sessions[sessionKey])?sessionKey:A.default_session;
+  const S=A.sessions[pick];
+  return (S && !S.error)?S:null;
+}
+// 江波圖：與 PDF 相同公式。多空線＝該盤參考價；D＝本盤高點或低點距多空線較遠的距離
+function fl32Jiangbo(D,S){
+  const ok=fl32Num;
+  let J=null, label='';
+  if(D && ok(D.ref)&&ok(D.high)&&ok(D.low)){ J=D; label=D.session||''; }
+  else if(D && ok(D.ref)&&ok(D.session_high)&&ok(D.session_low)){ J={ref:D.ref,high:D.session_high,low:D.session_low}; label=D.session||''; }
+  else if(S && ok(S.ref)&&ok(S.high)&&ok(S.low)){ J=S; label=S.label||''; }
+  if(!J || Number(J.high)<Number(J.low)) return null;
+  const ref=Number(J.ref), hi=Number(J.high), lo=Number(J.low);
+  const Dd=Math.max(hi-ref, ref-lo);
+  if(!(Dd>0)) return null;
+  const price=(S && ok(S.price))?Number(S.price):((D&&ok(D.price))?Number(D.price):null);
+  const defs=[[1,'+1D'],[0.5,'+0.5D'],[0,'多空線'],[-0.5,'−0.5D'],[-1,'−1D']];
+  const levels=defs.map(([k,name])=>({k:k,name:name,v:ref+k*Dd}));
+  const out={ref:ref,high:hi,low:lo,D:Dd,levels:levels,label:label,price:price,above:null,below:null,pos:'',atLevel:null};
+  if(price!=null){
+    const desc=levels.slice();
+    if(price>levels[0].v){ out.above=null; out.below=levels[0]; out.pos='在 +1D 之上（已突破 +1D）'; }
+    else if(price<levels[4].v){ out.above=levels[4]; out.below=null; out.pos='在 −1D 之下（已跌破 −1D）'; }
+    else{
+      for(let i=0;i<desc.length;i++){
+        if(desc[i].v>=price) out.above=desc[i];
+      }
+      for(let i=0;i<desc.length;i++){
+        if(desc[i].v<=price){ out.below=desc[i]; break; }
+      }
+      if(out.above && out.below && out.above===out.below) out.pos='正好在'+out.above.name+' '+'' ;
+      else if(out.above && out.below) out.pos='在 '+out.below.name+' 與 '+out.above.name+' 之間';
+    }
+  }
+  return out;
+}
+function fl32JiangboHtml(D,A,sessionKey){
+  const S=fl32Session(D,A,sessionKey);
+  const J=fl32Jiangbo(D,S);
+  if(!J) return '<div class="grp-bar" style="margin-top:14px"><div class="x-title">🌊 江波圖關卡</div></div><div class="x-note">江波圖需要該盤的多空線、最高與最低，日均線資料載入後顯示。</div>';
+  const dec=(D.decimals!=null)?Number(D.decimals):(D.symbol==='NYF'?2:0);
+  const f=x=>fl32Fmt(x,dec);
+  const buf=fl32Buffer(J.price!=null?J.price:J.ref,D.symbol,S);
+  const near=(lv)=>J.price!=null && Math.abs(J.price-lv.v)<=buf;
+  const th=J.levels.map(l=>'<th'+(l.k===0?' style="background:#3a3416"':'')+'>'+l.name+'</th>').join('');
+  const td=J.levels.map(l=>{
+    const tags=[];
+    if(J.above===l) tags.push('上方最近');
+    if(J.below===l) tags.push('下方最近');
+    const hit=near(l);
+    return '<td style="font-weight:700;font-size:15px'+(l.k===0?';background:#2a2610':'')+(hit?';outline:2px solid #facc15':'')+'">'+f(l.v)+(tags.length?'<br><small style="color:#fde047;font-weight:400">'+tags.join('／')+'</small>':'')+(hit?'<br><small style="color:#fde047;font-weight:400">現價在此關附近</small>':'')+'</td>';
+  }).join('');
+  let pos='';
+  if(J.price!=null){
+    pos='現價 <b>'+f(J.price)+'</b> '+J.pos;
+    if(J.above) pos+='｜上方最近關卡 '+J.above.name+' <b>'+f(J.above.v)+'</b>';
+    if(J.below) pos+='｜下方最近關卡 '+J.below.name+' <b>'+f(J.below.v)+'</b>';
+  }
+  return '<div class="grp-bar" style="margin-top:14px"><div class="x-title">🌊 江波圖關卡 <span class="rs-badge" style="margin-left:4px">'+decEsc(J.label)+'</span></div></div>'
+    +'<div class="pk-wrap"><table class="pk-t" style="min-width:520px"><tr>'+th+'</tr><tr>'+td+'</tr></table></div>'
+    +'<div class="x-note">'+pos+(pos?'<br>':'')+'D＝'+f(J.D)+'（本盤高點或低點距多空線較遠的距離）｜多空線 '+f(J.ref)+'｜本盤最高 '+f(J.high)+'｜最低 '+f(J.low)+'｜關卡附近＝±'+fl32Fmt(buf,D.symbol==='NYF'?2:0)
+    +'<br>一關一關看：到關卡看反應，兩關之間不進場；突破 ±1D 以新極端值重算。</div>';
+}
+function fl32M5Text(D){
+  const m=D && D.m5_240;
+  if(!m || !fl32Num(m.ma)) return '';
+  const dec=(D.decimals!=null)?Number(D.decimals):(D.symbol==='NYF'?2:0);
+  const v=fl32Fmt(m.ma,dec);
+  if(m.dir==='走平') return '5分 240T（'+v+'）走平：價格常回測這條線';
+  return '5分 240T（'+v+'）'+(m.dir||'—')+(m.price_vs?('，現價在其'+m.price_vs):'');
+}
+function fl32Tf(D,label){
+  const arr=(D && Array.isArray(D.timeframes))?D.timeframes:[];
+  return arr.find(t=>t && String(t.label||'').indexOf(label)===0) || null;
+}
+function fl32Swing(side,entry,ma120,f){
+  if(ma120==null) return '';
+  if(entry==null) return '；波段參考 60分 120T '+f(ma120);
+  if(side==='long') return ma120<entry ? ('；波段最後防線 60分 120T '+f(ma120)) : ('；60分 120T '+f(ma120)+' 在進場價上方，不作多單停損');
+  if(side==='short') return ma120>entry ? ('；波段最後防線 60分 120T '+f(ma120)) : ('；60分 120T '+f(ma120)+' 在進場價下方，不作空單停損');
+  return '；波段參考 60分 120T '+f(ma120);
+}
+
+function fl32Detail(D,k){
+  const d=D && D.tf_detail && D.tf_detail[k];
+  return d||null;
+}
+function fl32Rules(D,S,J,light,price,buf,sym,f,fp){
+  const out=[];
+  if(!J) return out;
+  const lv={};
+  J.levels.forEach(l=>{ lv[String(l.k)]=l.v; });
+  const p05=lv['0.5'], p1=lv['1'], m05=lv['-0.5'], m1=lv['-1'];
+  const d15=fl32Detail(D,'15'), d5=fl32Detail(D,'5'), d30=fl32Detail(D,'30'), d60=fl32Detail(D,'60');
+  const tf15=fl32Tf(D,'15分');
+  const up15=(tf15&&fl32Num(tf15.bb_up))?Number(tf15.bb_up):((d15&&fl32Num(d15.bb_up))?Number(d15.bb_up):null);
+  const lo15=(tf15&&fl32Num(tf15.bb_lo))?Number(tf15.bb_lo):((d15&&fl32Num(d15.bb_lo))?Number(d15.bb_lo):null);
+  const mid15=(d15&&fl32Num(d15.bb_mid))?Number(d15.bb_mid):((tf15&&fl32Num(tf15.bb_mid))?Number(tf15.bb_mid):null);
+  const spikeHi=Math.max(J.high, (d15&&fl32Num(d15.high))?Number(d15.high):J.high, (d5&&fl32Num(d5.high))?Number(d5.high):J.high);
+  const spikeLo=Math.min(J.low, (d15&&fl32Num(d15.low))?Number(d15.low):J.low, (d5&&fl32Num(d5.low))?Number(d5.low):J.low);
+
+  // R6 / R10 壓力區試單空
+  if(p1!=null && price<p1){
+    const zlo=(up15!=null)?Math.min(up15,p05):p05;
+    const stop=Math.max(p1, spikeHi)+buf;
+    const aligned=(light==='bear');
+    const size=aligned?'方向一致，可用正常倉位':'逆著燈號，只用小倉（約 1/3 倉）試單';
+    let where='';
+    if(price>=zlo-buf) where='現價已在壓力區內或附近';
+    else where='現價在壓力區下方';
+    out.push('壓力區試單空：'+fp(zlo)+'～'+fp(p1)+'（'+where+'）。先掛單在壓力區等，不等跌破才追。'+size+'。停損 '+fp(stop)+'（+1D 上方一個緩衝；上影高點更高時放在上影高點上方）。');
+  }else if(p1!=null){
+    out.push('壓力區試單空：現價已在 +1D '+fp(p1)+' 之上，壓力區已被突破，不在這裡放空；突破 ±1D 以新極端值重算。');
+  }
+  // 鏡像支撐區試單多
+  if(m1!=null && price>m1){
+    const zhi=(lo15!=null)?Math.max(lo15,m05):m05;
+    const stop=Math.min(m1, spikeLo)-buf;
+    const aligned=(light==='bull');
+    const size=aligned?'方向一致，可用正常倉位':'逆著燈號，只用小倉（約 1/3 倉）試單';
+    let where=(price<=zhi+buf)?'現價已在支撐區內或附近':'現價在支撐區上方';
+    out.push('支撐區試單多：'+fp(m1)+'～'+fp(zhi)+'（'+where+'）。先掛單在支撐區等，不等突破才追。'+size+'。停損 '+fp(stop)+'（−1D 下方一個緩衝；下影低點更低時放在下影低點下方）。');
+  }else if(m1!=null){
+    out.push('支撐區試單多：現價已在 −1D '+fp(m1)+' 之下，支撐區已被跌破，不在這裡做多；突破 ±1D 以新極端值重算。');
+  }
+
+  // R7 上軌下壓／下軌撐起
+  const rej=[];
+  [['15分',d15],['5分',d5]].forEach(([nm,d])=>{
+    if(!d) return;
+    if(fl32Num(d.high)&&fl32Num(d.close)&&fl32Num(d.bb_up) && Number(d.high)>Number(d.bb_up) && Number(d.close)<Number(d.bb_up)) rej.push(nm+'（'+d.time+'）高 '+f(d.high)+' 突破上軌 '+f(d.bb_up)+'，收 '+f(d.close)+' 回到上軌下');
+    if(fl32Num(d.low)&&fl32Num(d.close)&&fl32Num(d.bb_lo) && Number(d.low)<Number(d.bb_lo) && Number(d.close)>Number(d.bb_lo)) rej.push('撐:'+nm+'（'+d.time+'）低 '+f(d.low)+' 跌破下軌 '+f(d.bb_lo)+'，收 '+f(d.close)+' 回到下軌上');
+  });
+  const upRej=rej.filter(x=>x.indexOf('撐:')!==0);
+  const loRej=rej.filter(x=>x.indexOf('撐:')===0).map(x=>x.slice(2));
+  if(upRej.length) out.push('上軌下壓：'+upRej.join('；')+'。空單目標先看 15分中軌'+(mid15!=null?(' '+f(mid15)):'')+'，再看 15分下軌'+(lo15!=null?(' '+f(lo15)):'')+'。');
+  if(loRej.length) out.push('下軌撐起：'+loRej.join('；')+'。多單目標先看 15分中軌'+(mid15!=null?(' '+f(mid15)):'')+'，再看 15分上軌'+(up15!=null?(' '+f(up15)):'')+'。');
+
+  // R8 分批
+  if(mid15!=null){
+    out.push('分批停利：空單之後價格站回 15分中軌 '+f(mid15)+' 先停利；多口時中軌先出一半，其餘看 15分下軌'+(lo15!=null?(' '+f(lo15)):'')+'。多單對稱：價格跌回 15分中軌先停利，其餘看 15分上軌'+(up15!=null?(' '+f(up15)):'')+'。');
+  }
+
+  // R9 留單：30／60 下軌開口＝帶寬擴大且下軌下彎
+  const openingDown=(d)=>d && d.bw_expanding===true && fl32Num(d.bb_lo) && fl32Num(d.bb_lo_prev) && Number(d.bb_lo)<Number(d.bb_lo_prev);
+  const openingUp=(d)=>d && d.bw_expanding===true && fl32Num(d.bb_up) && fl32Num(d.bb_up_prev) && Number(d.bb_up)>Number(d.bb_up_prev);
+  if(d30||d60){
+    const okS=openingDown(d30)&&openingDown(d60);
+    const t30=(d30&&fl32Num(d30.bb_lo))?f(d30.bb_lo):'—', t60=(d60&&fl32Num(d60.bb_lo))?f(d60.bb_lo):'—';
+    out.push('留單：只有在壓力區內進場的空單，才考慮留向 30分下軌 '+t30+'、60分下軌 '+t60+'。目前 30分／60分下軌'+(okS?'正在開口（帶寬擴大且下軌下彎），條件符合':'尚未同時開口，不留單拚下軌')+'。');
+    const okL=openingUp(d30)&&openingUp(d60);
+    const u30=(d30&&fl32Num(d30.bb_up))?f(d30.bb_up):'—', u60=(d60&&fl32Num(d60.bb_up))?f(d60.bb_up):'—';
+    out.push('留單（多單）：只有在支撐區內進場的多單，才考慮留向 30分上軌 '+u30+'、60分上軌 '+u60+'。目前 30分／60分上軌'+(okL?'正在開口（帶寬擴大且上軌上揚），條件符合':'尚未同時開口，不留單拚上軌')+'。');
+  }
+
+  // R11 換週期
+  if(lo15!=null && price<lo15){
+    const t30=(d30&&fl32Num(d30.bb_lo))?f(d30.bb_lo):'資料不足', t60=(d60&&fl32Num(d60.bb_lo))?f(d60.bb_lo):'—';
+    out.push('換週期：現價已跌破 15分下軌 '+f(lo15)+'，空單下一個目標改看 30分下軌 '+t30+'，再來是 60分下軌 '+t60+'。');
+  }
+  if(up15!=null && price>up15){
+    const t30=(d30&&fl32Num(d30.bb_up))?f(d30.bb_up):'資料不足', t60=(d60&&fl32Num(d60.bb_up))?f(d60.bb_up):'—';
+    out.push('換週期（多單）：現價已突破 15分上軌 '+f(up15)+'，多單下一個目標改看 30分上軌 '+t30+'，再來是 60分上軌 '+t60+'。');
+  }
+  if(!d15 && !d5) out.push('上軌下壓、留單與換週期需要各週期已收完 K 棒的高低價；這份資料沒有（舊盤後快照），按「↻ 重新計算」後才會判斷。');
+  return out;
+}
+function fl32Decision(D,A,sessionKey){
+  const sym=(D && D.symbol)||'MTX';
+  const dec=(D && D.decimals!=null)?Number(D.decimals):(sym==='NYF'?2:0);
+  const nyf=sym==='NYF', unit=nyf?'元':'點';
+  const f=x=>fl32Fmt(x,dec);
+  const fa=x=>fl32Fmt(x,dec+1);
+  const fp=x=>fl32Fmt(fl32Round(x,sym),dec);
+  const S=fl32Session(D,A,sessionKey);
+  const lines=[];
+  const light=(D && D.light)||'neutral';
+  const m60=(D && D.m60_trend)||{};
+  const lightName=light==='bull'?'🔴 波段多頭':(light==='bear'?'🟢 波段偏空':'🟡 中性');
+  if(!S){
+    return {ok:false,tone:'neutral',headline:'日均線 vs 多空線資料尚未載入，載入後自動產生今日操作結論。',lines:['① 60分 240T：'+lightName+'。'],jiangbo:null};
+  }
+  const price=Number(S.price), avg=Number(S.avg), ref=Number(S.ref);
+  const buf=fl32Buffer(price,sym,S);
+  const stretchPct=Math.abs(price-avg)/price*100;
+  const stretch=S.stretch || (stretchPct>=0.6?'乖離大':(stretchPct>=0.2?'乖離正常':'貼近日均線'));
+  const st=S.state;
+  const sessSide=(st==='bull'||st==='bull_control')?'bull':((st==='bear_below'||st==='bear_control')?'bear':'mixed');
+  const sessName=S.state_name||st||'—';
+  const closed=!!S.closed;
+  const J=fl32Jiangbo(D,S);
+  const tf15=fl32Tf(D,'15分'), tf5=fl32Tf(D,'5分');
+  const mid15=(tf15 && fl32Num(tf15.bb_mid))?Number(tf15.bb_mid):null;
+  const c15=(tf15 && fl32Num(tf15.close))?Number(tf15.close):null;
+  const tw5=tf5?(tf5.tower_dir||''):'';
+  const tw5s=tf5?(tf5.tower_state||'—'):'資料不足';
+  const m5=(D && D.m5_240 && fl32Num(D.m5_240.ma))?D.m5_240:null;
+  const ma120=fl32Num(m60.ma120)?Number(m60.ma120):null;
+  const ma240=fl32Num(m60.ma240)?Number(m60.ma240):null;
+
+  // 方向
+  let side='none', size='', conflict=false;
+  if(light==='bull'){
+    if(sessSide==='bull'){ side='long'; size='正常倉位'; }
+    else { side='none'; conflict=true; size='不開新倉'; }
+  }else if(light==='bear'){
+    if(sessSide==='bear'){ side='short'; size='正常倉位'; }
+    else { side='none'; conflict=true; size='不開新倉'; }
+  }else{
+    size='倉位減半';
+    if(sessSide==='bull') side='long';
+    else if(sessSide==='bear') side='short';
+    else side='range';
+  }
+  const sessWord=sessSide==='bull'?'當盤偏多':(sessSide==='bear'?'當盤偏空':'當盤未表態（'+sessName+'）');
+
+  // 江波圖：找關卡
+  const lv=J?J.levels.slice().sort((a,b)=>b.v-a.v):[];
+  const atLevel=J&&J.price!=null?lv.find(l=>Math.abs(price-l.v)<=buf):null;
+  const nextAbove=J?lv.filter(l=>l.v>price+buf).sort((a,b)=>a.v-b.v)[0]||null:null;
+  const nextBelow=J?lv.filter(l=>l.v<price-buf).sort((a,b)=>b.v-a.v)[0]||null:null;
+  const lvlName=(l)=>l?(l.name+' '+fp(l.v)):'—';
+  // 停利目標：從進場關卡往獲利方向的下一關
+  const targetFrom=(entry,dir)=>{
+    if(!J) return null;
+    if(dir==='short'){
+      const c=lv.filter(l=>l.v<entry-buf).sort((a,b)=>b.v-a.v)[0];
+      if(c) return c;
+      return {name:'−1.5D（跌破 −1D 後以新低點重算）',v:J.ref-1.5*J.D};
+    }
+    const c=lv.filter(l=>l.v>entry+buf).sort((a,b)=>a.v-b.v)[0];
+    if(c) return c;
+    return {name:'+1.5D（突破 +1D 後以新高點重算）',v:J.ref+1.5*J.D};
+  };
+
+  // 5分 240T 走平且距離合理（≤ 價格 0.6%）
+  let m5note='';
+  if(m5 && m5.dir==='走平'){
+    const dist=Math.abs(price-Number(m5.ma));
+    m5note='5分 240T（'+f(m5.ma)+'）走平：價格常回測這條線';
+    if(dist/price*100<=0.6){
+      const nearLv=J?lv.find(l=>Math.abs(Number(m5.ma)-l.v)<=buf):null;
+      m5note+='；目前距現價 '+fl32Fmt(dist,nyf?2:0)+' '+unit+(nearLv?('，且與江波圖 '+nearLv.name+' 重疊，可列為'+(side==='short'?'反彈':'拉回')+'進場候選'):'，但它不在江波圖關卡上，只當觀察，不在兩關之間進場');
+    }else{
+      m5note+='；目前距現價 '+fl32Fmt(dist,nyf?2:0)+' '+unit+'，距離較遠，先不當進場點';
+    }
+  }
+
+  const timingLong = (mid15!=null && c15!=null && c15>=mid15) && tw5==='多';
+  const timingShort = (mid15!=null && c15!=null && c15<mid15) && tw5==='空';
+  const t15 = mid15!=null?('15分'+(c15!=null && c15>=mid15?'在中軌 '+f(mid15)+' 之上':'在中軌 '+f(mid15)+' 之下')):'15分中軌資料不足';
+  const t5 = '5分寶塔 '+tw5s;
+
+  let headline='';
+  const pre=closed?'本盤已收盤，以下為下一盤參考：':'';
+
+  if(side==='short'){
+    const stretched = stretch==='乖離大' && price<avg;
+    let entry=null, entryTxt='';
+    if(J){
+      if(stretched){
+        entry = (price<avg) ? (lv.filter(l=>l.v>price+buf).sort((a,b)=>a.v-b.v)[0]||null) : null;
+        // 反彈目標：上方最近關卡；若日均線附近有關卡且更高，仍先看第一關（一關一關）
+        entryTxt='不追空：等反彈到上方最近關卡 '+lvlName(entry)+' 附近（±'+fp(buf)+'）站不回、再度轉弱才空';
+      }else if(atLevel && price>=avg-buf*3){
+        entry=atLevel;
+        entryTxt='現價在江波圖 '+lvlName(atLevel)+' 附近，若此關站不回可考慮空單';
+      }else{
+        entry=nextAbove;
+        entryTxt='現價在兩關之間，不進場；等反彈到上方最近關卡 '+lvlName(entry)+' 附近（±'+fp(buf)+'）站不回才空';
+      }
+    }else{
+      entryTxt='等反彈到日均線 '+fa(avg)+' 附近站不回才空';
+    }
+    const stop = avg+buf;
+    const tg = entry?targetFrom(entry.v,'short'):(J?targetFrom(price,'short'):null);
+    headline=pre+lightName+'＋'+sessWord+' → 只空反彈，'+size+'。'+(stretched?'乖離大，現在不追空。':'');
+    lines.push('方向／倉位：'+lightName+'，'+sessWord+'，'+size+'；只做空反彈；支撐區試單多仍可用小倉（約 1/3 倉）。');
+    lines.push('進場區：'+entryTxt+'。確認：'+t15+'，且 '+t5+(timingShort?'（目前符合）':'（目前未全部符合，等條件到齊）')+'。日均線 '+fa(avg)+'。');
+    lines.push('停損：空單硬停損 '+fp(stop)+'（日均線上方 '+fp(buf)+' '+unit+'）'+fl32Swing(side, (typeof entry!=='undefined' && entry)?entry.v:null, ma120, f)+'。');
+    lines.push('停利（分批）：'+(tg?('到下一關 '+tg.name+' '+fp(tg.v)+' 先出一半'):'到下一個江波圖關卡先出一半')+'，剩下的以 15分中軌'+(mid15!=null?(' '+f(mid15)):'')+' 當移動停損。');
+    const dont=[];
+    if(stretched) dont.push('乖離大（'+stretchPct.toFixed(2)+'%）不追空');
+    dont.push('兩關之間不進場');
+    dont.push('價格站回日均線 '+fa(avg)+' 且日均線翻揚，或收復多空線 '+f(ref)+'，就不放空');
+    lines.push('什麼情況不做：'+dont.join('；')+'。');
+  }else if(side==='long'){
+    const stretched = stretch==='乖離大' && price>avg;
+    let entry=null, entryTxt='';
+    if(J){
+      if(stretched){
+        entry=lv.filter(l=>l.v<price-buf).sort((a,b)=>b.v-a.v)[0]||null;
+        entryTxt='不追多：等拉回到下方最近關卡 '+lvlName(entry)+' 附近（±'+fp(buf)+'）守住、再度轉強才買';
+      }else if(atLevel){
+        entry=atLevel;
+        entryTxt='現價在江波圖 '+lvlName(atLevel)+' 附近，若此關守住可考慮多單';
+      }else{
+        entry=nextBelow;
+        entryTxt='現價在兩關之間，不進場；等拉回到下方最近關卡 '+lvlName(entry)+' 附近（±'+fp(buf)+'）守住才買';
+      }
+    }else{
+      entryTxt='等拉回到日均線 '+fa(avg)+' 附近守住才買';
+    }
+    const stop=avg-buf;
+    const tg=entry?targetFrom(entry.v,'long'):(J?targetFrom(price,'long'):null);
+    headline=pre+lightName+'＋'+sessWord+' → 只做多、拉回買，'+size+'。'+(stretched?'乖離大，現在不追多。':'');
+    lines.push('方向／倉位：'+lightName+'，'+sessWord+'，'+size+'；只做多拉回；壓力區試單空仍可用小倉（約 1/3 倉）。');
+    lines.push('進場區：'+entryTxt+'。確認：'+t15+'，且 '+t5+(timingLong?'（目前符合）':'（目前未全部符合，等 15分站回中軌且 5分寶塔翻紅）')+'。日均線 '+fa(avg)+'。');
+    lines.push('停損：多單硬停損 '+fp(stop)+'（日均線下方 '+fp(buf)+' '+unit+'）'+fl32Swing(side, (typeof entry!=='undefined' && entry)?entry.v:null, ma120, f)+'。');
+    lines.push('停利（分批）：'+(tg?('到上一關 '+tg.name+' '+fp(tg.v)+' 先出一半'):'到上一個江波圖關卡先出一半')+'，剩下的以 15分中軌'+(mid15!=null?(' '+f(mid15)):'')+' 當移動停損。');
+    const dont=[];
+    if(stretched) dont.push('乖離大（'+stretchPct.toFixed(2)+'%）不追多');
+    dont.push('兩關之間不進場');
+    dont.push('價格跌破日均線 '+fa(avg)+' 且日均線下彎，就不做多');
+    lines.push('什麼情況不做：'+dont.join('；')+'。');
+  }else if(side==='range'){
+    headline=pre+lightName+'＋'+sessWord+' → 倉位減半，只在 60分 120T'+(ma120!=null?(' '+f(ma120)):'')+' 與 240T'+(ma240!=null?(' '+f(ma240)):'')+' 附近做來回，而且只在江波圖關卡上進出。';
+    lines.push('方向／倉位：燈號中性，當盤也未表態，倉位減半。');
+    lines.push('進場區：靠近 120T／240T，且同時位於江波圖關卡 ±'+fp(buf)+' 內才考慮；兩關之間不進場。');
+    lines.push('停損：以日均線 '+fa(avg)+' 外側 '+fp(buf)+' '+unit+' 為硬停損'+(ma120!=null?('；60分 120T '+f(ma120)+' 為最後防線'):'')+'。');
+    lines.push('停利（分批）：到下一個江波圖關卡先出一半，其餘以 15分中軌移動停損。');
+    lines.push('什麼情況不做：方向不確定就不進單；乖離大不追。');
+  }else{
+    // conflict
+    let wait='';
+    if(light==='bull'){
+      wait='大方向多頭，但'+sessWord+'，不開新多；等價格站回日均線 '+fa(avg)+(sessSide==='mixed'?'':' 且日均線翻揚')+'，並回到江波圖關卡附近，再評估做多。壓力區試單空仍可用小倉（約 1/3 倉）逆勢做，不必等 240T 下彎或跌破多空線。';
+    }else{
+      wait='大方向偏空，但'+sessWord+'，不開新空；等價格跌回日均線 '+fa(avg)+' 下方，並回到江波圖關卡附近，再評估放空。支撐區試單多仍可用小倉（約 1/3 倉）逆勢做，不必等 240T 翻揚或站上多空線。';
+    }
+    headline=pre+lightName+'＋'+sessWord+' → 方向不一致，不開新倉。'+wait;
+    lines.push('方向／倉位：'+lightName+'，'+sessWord+'，兩者不一致，不開新倉。');
+    if(J){
+      const nearAvg=lv.slice().sort((a,b)=>Math.abs(a.v-avg)-Math.abs(b.v-avg))[0];
+      if(nearAvg) wait+=' 日均線附近最近的江波圖關卡是 '+lvlName(nearAvg)+'（±'+fp(buf)+'）。';
+    }
+    lines.push('進場區：'+wait);
+    if(J) lines.push('江波圖位置：現價 '+f(price)+' '+J.pos+'。上方最近 '+lvlName(J.above)+'，下方最近 '+lvlName(J.below)+'。兩關之間不進場。');
+    lines.push('停損：若之後依條件進場，硬停損放日均線外側 '+fp(buf)+' '+unit+'（多方 '+fp(avg-buf)+'／空方 '+fp(avg+buf)+'）'+fl32Swing(side, (typeof entry!=='undefined' && entry)?entry.v:null, ma120, f)+'。');
+    lines.push('停利（分批）：到下一個江波圖關卡先出一半，剩下的以 15分中軌'+(mid15!=null?(' '+f(mid15)):'')+' 當移動停損。');
+    const dont=['方向不一致時不開新倉','兩關之間不進場'];
+    if(stretch==='乖離大') dont.push('乖離大（'+stretchPct.toFixed(2)+'%），不追價');
+    if(light==='bull') dont.push('燈號偏多不等於不能放空：壓力區試單空可用小倉，正常倉位才要求方向一致');
+    if(light==='bear') dont.push('燈號偏空不等於不能做多：支撐區試單多可用小倉，正常倉位才要求方向一致');
+    lines.push('什麼情況不做：'+dont.join('；')+'。');
+  }
+  if(m5note) lines.push(m5note+'。');
+  if(side!=='long' && side!=='short') lines.push('時機參考：'+t15+'；'+t5+'。做多要 15分不在中軌下且 5分寶塔紅；做空要 15分在中軌下且 5分寶塔黑。');
+  let tone='neutral';
+  if(side==='long') tone='bull';
+  else if(side==='short') tone='bear';
+  else tone='wait';
+  try{ fl32Rules(D,S,J,light,price,buf,sym,f,fp).forEach(x=>lines.push(x)); }catch(errR){}
+  return {ok:true,tone:tone,headline:headline,lines:lines,jiangbo:J,side:side,stretch:stretch};
+}
+function fl32DecisionHtml(D,A,sessionKey){
+  let R;
+  try{ R=fl32Decision(D,A,sessionKey); }catch(err){ return '<div class="empty">今日操作結論計算失敗：'+decEsc(err&&err.message||err)+'</div>'; }
+  const bg=R.tone==='bull'?'bull':(R.tone==='bear'?'bear':'neutral');
+  let h='<div class="fl-banner '+bg+'" style="margin-top:8px"><div class="fl-title">🎯 今日操作結論</div>'
+    +'<div class="fl-rule" style="font-size:15px;font-weight:700;margin-top:4px">'+decEsc(R.headline)+'</div>';
+  if(R.lines && R.lines.length){
+    h+='<ul style="margin:6px 0 0 18px;padding:0;line-height:1.55">'+R.lines.map(x=>'<li>'+decEsc(x)+'</li>').join('')+'</ul>';
+  }
+  h+='<div class="fl-kv-s" style="margin-top:6px">綜合 60分 240T 燈號、當盤日均線 vs 多空線、15分／5分 22T 布林與寶塔、江波圖關卡。僅供操作參考。</div></div>';
+  return h;
+}
+
 function renderFuturesLight(){
   const m=document.getElementById('main');
   if(!FL && !FLBUSY){ loadFuturesLight(false); return; }
@@ -8074,6 +8508,9 @@ function renderFuturesLight(){
       '<button class="fl-sym-btn'+(FL_SYM===k?' on':'')+'" onclick="setFlSym(\\''+k+'\\')">'+l+'</button>'
     ).join('')
     +'</div>';
+  if(FL && FL.ok && FL.state!=='running' && (FL.light || FL.light_label)){
+    h+=fl32DecisionHtml(FL, AV, AVSESS);  // v7.32
+  }
   if(FLBUSY || !FL){
     const P=FLPROG||{}, pct=(P.total>0)?Math.min(100,Math.round(P.done/P.total*100)):0;
     m.innerHTML=h+'<div class="rs-prog"><div class="rs-prog-t">'+decEsc(FLMSG||'載入中…')+'</div>'
@@ -8130,7 +8567,10 @@ function renderFuturesLight(){
     });
     h+='</table></div>';
   }
+  const m5t=fl32M5Text(D);
+  if(m5t) h+='<div class="x-note">'+decEsc(m5t)+'</div>';
   h+='<div class="x-note">資料來源：'+decEsc(D.source||'期交所逐筆檔＋即時1分K')+'｜產生時間：'+decEsc(D.generated_at||'—')+'</div>';
+  h+=fl32JiangboHtml(D, AV, AVSESS);  // v7.32
   h+=renderAvgLine();  // v7.27：日均線 vs 多空線（獨立一列）
   m.innerHTML=h;
 }
@@ -14248,6 +14688,41 @@ def _fl_tf_row(bars, p, label):
     return row
 
 
+def _fl_tf_detail(bars, p, minutes, last5_t):
+    """v7.32 追加：最近一根「已收完」K 棒的高低收、當時 22T 上下軌與前一根上下軌、帶寬是否擴大。只新增欄位。"""
+    try:
+        if not bars:
+            return None
+        last = bars[-1]
+        complete = True
+        if last5_t is not None:
+            complete = (last5_t + _sh_dt.timedelta(minutes=5)) >= (last['t'] + _sh_dt.timedelta(minutes=minutes))
+        idx = len(bars) - 1 if complete else len(bars) - 2
+        if idx < 0:
+            return None
+        b = bars[idx]
+        c = [x['c'] for x in bars[:idx + 1]]
+        out = {
+            'time': b['t'].strftime('%m-%d %H:%M'),
+            'complete': True,
+            'high': _sh_num(b['h'], p), 'low': _sh_num(b['l'], p), 'close': _sh_num(b['c'], p),
+            'forming': (not complete),
+        }
+        bb = _sh_bb(c, n=22, k=2)
+        if bb:
+            out['bb_up'], out['bb_mid'], out['bb_lo'] = [_sh_num(x, p) for x in bb]
+            prev = _sh_bb(c[:-1], n=22, k=2) if len(c) > 22 else None
+            if prev:
+                out['bb_up_prev'], out['bb_mid_prev'], out['bb_lo_prev'] = [_sh_num(x, p) for x in prev]
+            bw = _sh_bb_series_bw(c, n=22)
+            if len(bw) >= 6 and bw[-6] > 0:
+                out['bw_expanding'] = bool(bw[-1] > bw[-6] * 1.05)
+                out['bb_open'] = '開口擴大' if bw[-1] > bw[-6] * 1.05 else ('開口收斂' if bw[-1] < bw[-6] * 0.95 else '帶寬持平')
+        return out
+    except Exception:
+        return None
+
+
 def _fl_compute(sym, b5, notes=None):
     """計算姍姊期貨多空燈（60分 240T/120T + 60/15/5分 22T布林/KD/TOWER）"""
     p = 2 if sym == 'NYF' else 0
@@ -14305,6 +14780,25 @@ def _fl_compute(sym, b5, notes=None):
         _fl_tf_row(b5, p, '5分K'),
     ]
     notes = notes or {}
+    # v7.32：5分 240T（只新增欄位，不改燈號）
+    m5_240 = None
+    try:
+        c5 = [b['c'] for b in b5]
+        _m5 = _sh_sma_last(c5, 240, 0)
+        _m5_dir, _m5_diff5, _m5_pct5 = _fl_slope5(c5, 240, look=5, thresh=0.01)
+        if _m5 is not None:
+            m5_240 = {
+                'ma': _sh_num(_m5, p),
+                'dir': _m5_dir or '資料不足',
+                'diff5': _sh_num(_m5_diff5, p),
+                'pct5': _m5_pct5,
+                'bars': len(c5),
+                'flat': _m5_dir == '走平',
+                'price_vs': ('之上' if price >= _m5 else '之下'),
+                'diff': _sh_num(price - _m5, p),
+            }
+    except Exception:
+        m5_240 = None
     out = {
         'ok': True,
         'state': 'ready',
@@ -14323,10 +14817,24 @@ def _fl_compute(sym, b5, notes=None):
         'm60_trend': m60_trend,
         'timeframes': tfs,
         'bars_5m': len(b5),
+        'm5_240': m5_240,
         'contract': notes.get('contract') or '',
         'source': '期交所逐筆檔（近月連續，日夜盤合併）＋ mis.taifex 即時1分K',
         'generated_at': _sh_now().strftime('%Y-%m-%d %H:%M:%S'),
     }
+    try:  # v7.32 追加：各週期最近已收完 K 棒細節（含 30 分），供今日操作結論使用
+        _l5t = last['t']
+        b30 = _sh_resample(b5, 30)
+        out['tf_detail'] = {
+            '60': _fl_tf_detail(b60, p, 60, _l5t),
+            '30': _fl_tf_detail(b30, p, 30, _l5t),
+            '15': _fl_tf_detail(b15, p, 15, _l5t),
+            '5': _fl_tf_detail(b5, p, 5, _l5t),
+        }
+        _r30 = _fl_tf_row(b30, p, '30分K')
+        out['m30_22t'] = {k: _r30.get(k) for k in ('label', 'last_bar', 'close', 'bb_up', 'bb_mid', 'bb_lo', 'bb_mid_dir', 'bb_open', 'bb_pos')}
+    except Exception:
+        pass
     if notes.get('live_missing'):
         out['live_warning'] = '⚠ 期交所即時 1 分K 暫時抓不到，資料停在 ' + last['t'].strftime('%m-%d %H:%M')
     return out
@@ -14665,6 +15173,223 @@ def _av_sessions_for(prod, asof):
     return {'N': (ns, n_start), 'D': (dd, d_start)}, default
 
 
+# ════════ v7.31：日均線 vs 多空線「依當盤數字」的實務操作說明 ════════
+# 只改 explain／action 的文字內容，並新增 stretch／stretch_pct／buffer／plan 等欄位；
+# 狀態判定、emoji、顏色、門檻與既有 JSON key 完全不變。
+
+def _av_tick(prod):
+    return 0.05 if prod == 'NYF' else 1.0
+
+
+def _av_round_tick(x, tick):
+    import math
+    return math.floor(x / tick + 0.5) * tick
+
+
+def _av_practical_text(S, prod, p):
+    """依單一盤的實際數字產生 explain／action／plan。回傳要併入該盤 dict 的欄位。"""
+    try:
+        price = float(S['price']); avg = float(S['avg']); ref = float(S['ref'])
+        hi = float(S['high']); lo = float(S['low'])
+    except Exception:
+        return {}
+    nyf = (prod == 'NYF')
+    unit = '元' if nyf else '點'
+    tick = _av_tick(prod)
+    dp = 2 if nyf else 0          # 價位小數
+    dd = 2 if nyf else 1          # 差距小數
+
+    def fp(x):
+        return '{:,.{d}f}'.format(x, d=dp)
+
+    def fa(x):   # 日均線：多一位小數
+        return '{:,.{d}f}'.format(x, d=p + 1)
+
+    def fd(x):   # 差距（絕對值）
+        return '{:,.{d}f}'.format(abs(x), d=dd)
+
+    def fs(x):   # 近 5 根變化：0050 期貨多一位小數，避免顯示成 0.00
+        return '{:,.{d}f}'.format(abs(x), d=(3 if nyf else dd))
+
+    def fb(x):   # 緩衝
+        return '{:,.{d}f}'.format(x, d=(2 if nyf else 0))
+
+    def ft(x):   # 依跳動點取整後的操作價位
+        return fp(_av_round_tick(x, tick))
+
+    st = S.get('state')
+    closed = bool(S.get('closed'))
+    adir = S.get('avg_dir') or '走平'
+    adiff = S.get('avg_diff5')
+    buf = _av_buffer_of(price, prod)
+    stretch = abs(price - avg) / price * 100 if price else 0.0
+    if stretch >= 0.6:
+        stretch_tag = '乖離大'
+    elif stretch >= 0.2:
+        stretch_tag = '乖離正常'
+    else:
+        stretch_tag = '貼近日均線'
+    gap = avg - ref
+    gap_large = (abs(gap) / price * 100 >= 0.2) if price else False
+    bear = st in ('bear_below', 'bear_control')
+    bull = st in ('bull', 'bull_control')
+
+    # ── 說明 ──
+    pa = price - avg
+    pos_pa = ('高 ' if pa > 0 else '低 ') + fd(pa) + ' ' + unit if abs(pa) >= tick / 2 else '幾乎相同'
+    if abs(pa) < tick / 2:
+        s_pa = '價格 %s 與日均線 %s 幾乎相同' % (fp(price), fa(avg))
+    else:
+        s_pa = '價格 %s 比日均線 %s %s' % (fp(price), fa(avg), pos_pa)
+    if abs(gap) < tick / 2:
+        s_ar = '日均線與多空線 %s 幾乎相同' % fp(ref)
+    else:
+        s_ar = '日均線比多空線 %s %s %s %s' % (fp(ref), '高' if gap > 0 else '低', fd(gap), unit)
+    if adiff is None:
+        s_dir = '日均線%s' % adir
+    else:
+        s_dir = '日均線%s（近 5 根 %s%s %s）' % (adir, '+' if adiff > 0 else ('-' if adiff < 0 else ''), fs(adiff), unit)
+    s_hl = '本盤最高 %s（%s）、最低 %s（%s）' % (fp(hi), S.get('high_time') or '—', fp(lo), S.get('low_time') or '—')
+    s_st = '乖離 %.2f%%，%s' % (stretch, stretch_tag)
+
+    if bear:
+        if stretch >= 0.6:
+            strength = '空方強勢' if adir == '下彎' else '偏空且跌幅已拉開'
+            strength += '；但乖離大，現在追空容易賣在低點，等反彈到日均線附近再看'
+        elif stretch < 0.2:
+            strength = '偏空但力道普通，價格貼近日均線，是多空抉擇點：站上日均線轉強，跌離日均線續弱'
+        else:
+            strength = '偏空，力道普通' + ('，日均線仍下彎，空方仍占上風' if adir == '下彎' else '')
+    elif bull:
+        if stretch >= 0.6:
+            strength = '多方強勢' if adir == '翻揚' else '偏多且漲幅已拉開'
+            strength += '；但乖離大，現在追多容易買在高點，等拉回到日均線附近再看'
+        elif stretch < 0.2:
+            strength = '偏多但力道普通，價格貼近日均線，是多空抉擇點：守住日均線續強，跌破日均線轉弱'
+        else:
+            strength = '偏多，力道普通' + ('，日均線仍翻揚，多方仍占上風' if adir == '翻揚' else '')
+    elif st == 'warn':
+        strength = '價格跌到多空線下、日均線還在多空線上，轉弱但空方尚未取得主導'
+    else:
+        strength = '價格還在多空線上、但跌到日均線下，短線買盤轉弱'
+    state_txt = {
+        'bear_below': '偏空：價格與日均線都在多空線下',
+        'bear_control': '主導權轉空：日均線已下穿多空線',
+        'bull': '盤中偏多：價格同時在多空線與日均線之上',
+        'bull_control': '主導權轉多：日均線已上穿多空線',
+        'warn': '警戒',
+        'pullback': '多空線之上、日均線之下',
+    }.get(st, S.get('state_name') or '')
+    parts = [state_txt + '。', s_pa + '（' + s_st + '）；' + s_ar + '，' + s_dir + '。', s_hl + '。', strength + '。']
+    lc = S.get('last_cross')
+    if lc and lc.get('time'):
+        parts.append('%s 日均線%s多空線，當時價格 %s。' % (
+            lc.get('time'), '下穿' if lc.get('dir') == 'down' else '上穿', fp(float(lc.get('price') or 0))))
+    explain = ''.join(parts)
+
+    # ── 操作價位 ──
+    z_lo = avg - buf
+    z_hi = avg + buf
+    plan = []
+    if bear:
+        if gap_large or ref <= avg:
+            stop = avg + buf
+            stop_why = '日均線上方 %s %s' % (fb(buf), unit)
+        else:
+            stop = ref + buf
+            stop_why = '多空線上方 %s %s' % (fb(buf), unit)
+        tgt1 = lo
+        # 第二目標：以日均線到本盤低點的距離，從低點再往下量
+        tgt2 = lo - max(avg - lo, 0)
+        zone = '%s～%s' % (ft(z_lo), ft(avg))
+        if closed:
+            plan.append('下一盤偏空看待：反彈到日均線 %s 附近（%s）站不回，才考慮空單。' % (fa(avg), zone))
+            plan.append('空單停損參考 %s（%s）；第一目標本盤低點 %s，跌破後看 %s。' % (ft(stop), stop_why, fp(tgt1), ft(tgt2)))
+            plan.append('轉多條件：價格站回日均線 %s 且日均線翻揚，或收復多空線 %s。' % (fa(avg), fp(ref)))
+            if stretch >= 0.6:
+                plan.insert(0, '收盤時乖離大，下一盤開盤不追空。')
+        else:
+            if price > avg:
+                plan.append('價格已在日均線 %s 上方，但日均線尚未翻揚，不算翻多；再跌回日均線下方才偏空。' % fa(avg))
+            elif stretch >= 0.6:
+                plan.append('不追空：價格已低於日均線 %s %s，等反彈到 %s 附近（日均線 %s）站不回、再度轉弱，才考慮空單。' % (fd(pa), unit, zone, fa(avg)))
+            elif stretch < 0.2:
+                plan.append('價格貼近日均線，先看方向：反彈不過日均線 %s（%s 附近轉弱）可考慮空單；站上並守住則不做空。' % (fa(avg), zone))
+            else:
+                plan.append('空單：等反彈到 %s 附近（日均線 %s）站不回、再度轉弱才進。' % (zone, fa(avg)))
+            if price <= lo + buf:
+                plan.append('空單停損 %s（%s）。價格已接近本盤低點 %s，第一目標看 %s（低點再往下量一段）。' % (ft(stop), stop_why, fp(lo), ft(tgt2)))
+            else:
+                plan.append('空單停損 %s（%s）；第一目標本盤低點 %s，跌破後看 %s。' % (ft(stop), stop_why, fp(tgt1), ft(tgt2)))
+            plan.append('做多條件：價格站回日均線 %s 且日均線翻揚，或收復多空線 %s；兩者都沒有就不做多。' % (fa(avg), fp(ref)))
+            plan.append('手上有多單：現在先出場或減碼，不要凹單。')
+    elif bull:
+        if gap_large or ref >= avg:
+            stop = avg - buf
+            stop_why = '日均線下方 %s %s' % (fb(buf), unit)
+        else:
+            stop = ref - buf
+            stop_why = '多空線下方 %s %s' % (fb(buf), unit)
+        tgt1 = hi
+        tgt2 = hi + max(hi - avg, 0)
+        zone = '%s～%s' % (ft(avg), ft(z_hi))
+        if closed:
+            plan.append('下一盤偏多看待：拉回到日均線 %s 附近（%s）守住，才考慮多單。' % (fa(avg), zone))
+            plan.append('多單停損參考 %s（%s）；第一目標本盤高點 %s，突破後看 %s。' % (ft(stop), stop_why, fp(tgt1), ft(tgt2)))
+            plan.append('轉空條件：價格跌破日均線 %s 且日均線下彎，或跌破多空線 %s。' % (fa(avg), fp(ref)))
+            if stretch >= 0.6:
+                plan.insert(0, '收盤時乖離大，下一盤開盤不追多。')
+        else:
+            if price < avg:
+                plan.append('價格已在日均線 %s 下方，但日均線尚未下彎，不算翻空；重新站回日均線才偏多。' % fa(avg))
+            elif stretch >= 0.6:
+                plan.append('不追多：價格已高於日均線 %s %s，等拉回到 %s 附近（日均線 %s）守住、再度轉強，才考慮多單。' % (fd(pa), unit, zone, fa(avg)))
+            elif stretch < 0.2:
+                plan.append('價格貼近日均線，先看方向：拉回守住日均線 %s（%s 附近止穩）可考慮多單；跌破則不做多。' % (fa(avg), zone))
+            else:
+                plan.append('多單：等拉回到 %s 附近（日均線 %s）守住、再度轉強才進。' % (zone, fa(avg)))
+            if price >= hi - buf:
+                plan.append('多單停損 %s（%s）。價格已接近本盤高點 %s，第一目標看 %s（高點再往上量一段）。' % (ft(stop), stop_why, fp(hi), ft(tgt2)))
+            else:
+                plan.append('多單停損 %s（%s）；第一目標本盤高點 %s，突破後看 %s。' % (ft(stop), stop_why, fp(tgt1), ft(tgt2)))
+            plan.append('放空條件：價格跌破日均線 %s 且日均線下彎；沒有就不放空。' % fa(avg))
+            plan.append('手上有空單：現在先回補或減碼。')
+    elif st == 'warn':
+        if closed:
+            plan.append('下一盤先不開新倉。')
+        else:
+            plan.append('不開新倉：價格在多空線 %s 之下，但日均線 %s 還在多空線之上。' % (fp(ref), fa(avg)))
+        plan.append('轉強：價格站回多空線 %s 並守住，才重新評估做多。' % fp(ref))
+        plan.append('轉空：日均線跌破多空線 %s（主導權轉空），反彈到日均線附近不過才考慮空單。' % fp(ref))
+        plan.append('手上有多單：先減碼；若日均線也跌破多空線就出場。')
+    else:  # pullback
+        if closed:
+            plan.append('下一盤先不追價。')
+        else:
+            plan.append('不追價：價格在日均線 %s 之下。' % fa(avg))
+        plan.append('轉強：價格站回日均線 %s 並守住，才偏多，停損放日均線下方約 %s %s。' % (fa(avg), fb(buf), unit))
+        plan.append('轉弱：價格跌破多空線 %s 就轉為警戒，不開新多單。' % fp(ref))
+        plan.append('手上有多單：跌破多空線 %s 先減碼。' % fp(ref))
+
+    if closed:
+        head = '本盤已收盤：收盤 %s。下一盤參考：日均線 %s、多空線 %s 為多空分界。　' % (fp(price), fa(avg), fp(ref))
+        action = head + '　'.join('%d. %s' % (i + 1, x) for i, x in enumerate(plan))
+    else:
+        action = '　'.join('%d. %s' % (i + 1, x) for i, x in enumerate(plan))
+    return {
+        'explain': explain, 'action': action, 'plan': plan,
+        'stretch': stretch_tag, 'stretch_pct': round(stretch, 2),
+        'buffer': round(buf, 2 if nyf else 0),
+    }
+
+
+def _av_buffer_of(price, prod):
+    tick = _av_tick(prod)
+    raw = max(abs(price) * 0.001, 3 * tick)
+    b = _av_round_tick(raw, tick)
+    return b if b >= tick else tick
+
+
 def _av_analyze(bars, pv, ref, p, asof=None):
     """逐根計算日均線並判定姍的四種狀態"""
     if asof is not None:
@@ -14881,6 +15606,10 @@ def _av_build(prod, asof_s, session_req):
         info.update(res)
         info.update({'ref_source': ref_src, 'source': src, 'contract': month, 'closed': now >= end,
                      'cut_at': cut.strftime('%Y-%m-%d %H:%M') if cut else None})
+        try:  # v7.31：依當盤數字改寫說明與建議（只改文字，失敗時保留原文字）
+            info.update(_av_practical_text(info, prod, p))
+        except Exception:
+            pass
         out_sessions[kind] = info
     pick = session_req if session_req in ('N', 'D') else default
     if out_sessions.get(pick, {}).get('error') and not session_req:

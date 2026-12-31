@@ -1,3 +1,5 @@
+# v7.30：布林期貨多空燈新增「📄 存成 PDF」按鈕：純前端將目前畫面資料整理成 A4 單頁報告並開啟列印，可另存 PDF；
+#   不新增後端路由或相依套件，原有燈號判定、訊號算法與門檻完全不變。
 # v7.29：改名 ＋ 修正「Too Many Requests」讀取失敗：
 #   (1) 改名：網站上所有使用者看得到的名稱改為中性措辭——「🚦 布林期貨多空燈」、「📐 22T 布林」、「🧭 分時雷達」、「📏 日均線 vs 多空線」；
 #       前端顯示版本號改為 v7.29。程式內部變數名、函式名、API 路徑、JSON key、localStorage key 一律不變。
@@ -2792,7 +2794,7 @@ button.rs-heat-pill.short.active{background:rgba(48,209,88,.38);color:#fff;borde
 .fl-kv-l{font-size:11.5px;color:#8aa7c4}
 .fl-kv-v{font-size:16px;font-weight:800;color:#f1f5f9;margin-top:2px}
 .fl-kv-s{font-size:11.5px;color:#9fb6cc;margin-top:2px}
-.fl-sym-bar{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
+.fl-sym-bar{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px} @media(max-width:520px){.fl-head>.x-title{flex:1 0 100%}.fl-head>.scan-btn:first-of-type{margin-left:auto}}
 .fl-sym-btn{background:#132032;color:#b8d0e8;border:1px solid #27405c;border-radius:8px;padding:6px 12px;font-size:12.5px;cursor:pointer}
 .fl-sym-btn.on{background:#1d4ed8;color:#fff;border-color:#60a5fa;font-weight:700}
 /* v7.24：🔄 空頭跌深反彈・前主流回歸通道 */
@@ -2829,7 +2831,7 @@ button.rs-heat-pill.short.active{background:rgba(48,209,88,.38);color:#fff;borde
 
 <div class="hdr">
   <div class="hdr-top">
-    <div class="logo">天天STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.29</span></div>
+    <div class="logo">天天STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.30</span></div>
     <div class="hdr-btns" id="trackBtns">
       <button class="hbtn" onclick="toggleSigHelp()">❔ 說明</button>
       <button class="hbtn" id="btnLoad" onclick="loadCloud()">⬇ 載雲端</button>
@@ -7856,11 +7858,217 @@ async function loadFuturesLight(refresh){
   FLBUSY=false; FLMSG='';
   if(xtab==='futlight') renderFuturesLight();
 }
+// ════════ v7.30：布林期貨多空燈存成 PDF（純前端，使用目前畫面資料）════════
+function flPdfNumOk(x){ return x!=null && x!=='' && typeof x!=='boolean' && isFinite(Number(x)); }
+function flPdfClean(s){
+  return String(s==null?'':s)
+    .replace(/姍姊期貨多空燈/g,'布林期貨多空燈')
+    .replace(/姍[姊氏]布林/g,'22T 布林')
+    .replace(/姍[姊氏]分時雷達/g,'分時雷達')
+    .replace(/姍[姊氏]?/g,'');
+}
+function flPdfEsc(s){
+  return flPdfClean(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function flPdfReport(D,A,sessionKey,now){
+  now=now||new Date();
+  const t=new Date(now.getTime()+8*3600000);
+  const p2=n=>String(n).padStart(2,'0');
+  const Y=String(t.getUTCFullYear()), M=p2(t.getUTCMonth()+1), DD=p2(t.getUTCDate());
+  const HH=p2(t.getUTCHours()), MM=p2(t.getUTCMinutes()), SS=p2(t.getUTCSeconds());
+  const short=({MTX:'小台',TMF:'微台',NYF:'0050期貨'})[D.symbol]||D.name||D.symbol||'期貨';
+  const title='布林期貨多空燈_'+flPdfClean(short)+'_'+Y+M+DD+'_'+HH+MM;
+  const stamp=Y+'-'+M+'-'+DD+' '+HH+':'+MM+':'+SS+'（台北時間）';
+  const e=flPdfEsc;
+  const dec=(D.decimals!=null)?Number(D.decimals):(D.symbol==='NYF'?2:0);
+  const has=flPdfNumOk;
+  const f=(x,d)=>has(x)?Number(x).toLocaleString('en-US',{minimumFractionDigits:d==null?dec:d,maximumFractionDigits:d==null?dec:d}):'—';
+  const sg=(x,d)=>has(x)?((Number(x)>0?'+':'')+f(x,d)):'—';
+  const dir=x=>x?(e(x)+(x==='翻揚'||x==='上揚'?' ↑':(x==='下彎'?' ↓':(x==='走平'?' →':'')))):'—';
+  const cls=c=>c==='bull'?'bull':(c==='bear'?'bear':'neutral');
+  let label=D.light_label||'';
+  if(!label) label=D.light==='bull'?'🔴 波段多頭':(D.light==='bear'?'🟢 波段偏空':'🟡 中性');
+  const contract=D.contract?String(D.contract):'';
+  const contractText=/^[0-9]{6}$/.test(contract)?(contract.slice(0,4)+' 年 '+Number(contract.slice(4))+' 月'):(contract||'—');
+
+  let h='<header><h1>天天STOCK｜布林期貨多空燈</h1>'
+    +'<div class="product"><b>'+e(D.name||short)+'</b>（'+e(D.symbol||'')+'）　合約月份：<b>'+e(contractText)+'</b>'+(D.session?('　'+e(D.session)):'')+'</div>'
+    +'<div class="times">最新 K 棒：'+e(D.last_bar||'—')+'（台北時間）　｜　本頁產生時間：'+e(stamp)+'</div>'
+    +((D.from_snapshot)?('<div class="snapshot">'+e(D.snapshot_label||('📦 盤後快照，產生時間 '+(D.snapshot_time||D.generated_at||'—')+'（台北時間）'))+'</div>'):'')
+    +'</header>';
+  h+='<div class="hero '+cls(D.light)+'"><div class="light">'+e(label)+'</div><div class="price"><span>現價</span><b>'+f(D.price)+'</b></div></div>';
+  if(D.degraded_note) h+='<div class="warn">⚠ '+e(D.degraded_note)+'</div>';
+  if(D.live_warning) h+='<div class="warn">'+e(D.live_warning)+'</div>';
+
+  const m=D.m60_trend||{};
+  if(D.m60_trend||D.rule_text){
+    h+='<section><h2>60 分 240T／120T</h2>';
+    if(D.m60_trend){
+      h+='<table><colgroup><col style="width:32%"><col style="width:17%"><col style="width:16%"><col style="width:35%"></colgroup>'
+        +'<tr><th>均線</th><th>數值</th><th>方向</th><th>現價位置</th></tr>'
+        +'<tr><td class="left"><b>60 分 240T</b>（波段確認線）</td><td><b>'+f(m.ma240)+'</b></td><td>'+dir(m.ma240_dir)+'</td><td>現價在其'+e(m.price_vs_240||'—')+(has(m.diff_240)?('（'+sg(m.diff_240)+'）'):'')+'</td></tr>'
+        +'<tr><td class="left"><b>60 分 120T</b>（'+e(D.defense_label||'防守/壓力')+'）</td><td><b>'+f(m.ma120)+'</b></td><td>'+dir(m.ma120_dir)+'</td><td>現價在其'+e(m.price_vs_120||'—')+(has(m.diff_120)?('（'+sg(m.diff_120)+'）'):'')+'</td></tr>'
+        +'</table>';
+    }
+    if(D.rule_text) h+='<p class="note"><b>判讀：</b>'+e(D.rule_text)+'</p>';
+    h+='</section>';
+  }
+
+  const tfs=Array.isArray(D.timeframes)?D.timeframes.filter(Boolean):[];
+  if(tfs.length){
+    h+='<section><h2>22T 布林（多週期）</h2><table><colgroup><col style="width:17%"><col style="width:15%"><col style="width:15%"><col style="width:15%"><col style="width:19%"><col style="width:19%"></colgroup>'
+      +'<tr><th>週期</th><th>上軌</th><th>中軌</th><th>下軌</th><th>價格位置</th><th>中軌方向／開口</th></tr>';
+    tfs.forEach(tf=>{
+      h+='<tbody class="tf"><tr><td><b>'+e(tf.label||'—')+'</b></td><td>'+f(tf.bb_up)+'</td><td><b>'+f(tf.bb_mid)+'</b></td><td>'+f(tf.bb_lo)+'</td>'
+        +'<td>'+e(tf.bb_pos||'—')+'</td><td>'+dir(tf.bb_mid_dir)+(tf.bb_open?('／'+e(tf.bb_open)):'')+'</td></tr>';
+      const extra=[];
+      if(tf.read) extra.push(e(tf.read));
+      if(has(tf.K)||has(tf.D)) extra.push('KD：K '+(has(tf.K)?e(tf.K):'—')+'／D '+(has(tf.D)?e(tf.D):'—'));
+      if(tf.tower_state) extra.push('寶塔線：'+e(tf.tower_state));
+      if(extra.length) h+='<tr class="sub"><td colspan="6">'+extra.join('　｜　')+'</td></tr>';
+      h+='</tbody>';
+    });
+    h+='</table></section>';
+  }
+
+  let S=null;
+  if(A && A.ok && A.symbol===D.symbol && A.sessions){
+    const pick=(sessionKey && A.sessions[sessionKey])?sessionKey:A.default_session;
+    if(A.sessions[pick] && !A.sessions[pick].error) S=A.sessions[pick];
+  }
+  if(S){
+    h+='<section><h2>日均線 vs 多空線 <small>'+e(S.label||'')+'</small></h2>'
+      +'<p class="note first"><b>'+e(S.emoji||'')+' '+e(S.state_name||'—')+'</b>'+(S.explain?('　'+e(S.explain)):'')+'</p>'
+      +'<table class="grid5"><tr><th>現價</th><th>多空線</th><th>日均線</th><th>本盤最高</th><th>本盤最低</th></tr>'
+      +'<tr><td><b>'+f(S.price)+'</b></td><td><b>'+f(S.ref)+'</b></td><td><b>'+f(S.avg,dec+1)+'</b> '+dir(S.avg_dir).replace(/^—$/,'')+'</td>'
+      +'<td>'+f(S.high)+(S.high_time?('<br><small>'+e(S.high_time)+'</small>'):'')+'</td><td>'+f(S.low)+(S.low_time?('<br><small>'+e(S.low_time)+'</small>'):'')+'</td></tr></table>';
+    let cross='本盤日均線尚未穿越';
+    if(S.last_cross){
+      cross=(S.last_cross.dir==='down'?'日均線下穿多空線':'日均線上穿多空線')+'：'+e(S.last_cross.time)+'，當時價格 '+f(S.last_cross.price);
+    }
+    if(S.action) h+='<p class="note"><b>建議：</b>'+e(S.action)+'</p>';
+    if(S.approaching) h+='<p class="note warn">⚠ '+e(S.approaching)+'</p>';
+    h+='<p class="note small">'+cross+'　｜　最後 1 分K：'+e(S.last_bar||'—')+'（台北時間）'+(S.closed?'｜已收盤':'')+(S.cut_at?('｜回放到 '+e(S.cut_at)):'')+'</p>';
+    if(S.contract && D.contract && String(S.contract)!==String(D.contract)) h+='<p class="note warn">⚠ 此盤合約為 '+e(S.contract)+'，與上方合約不同。</p>';
+    h+='</section>';
+  }
+
+  let J=null, jLabel='';
+  if(has(D.ref)&&has(D.high)&&has(D.low)){ J=D; jLabel=D.session||''; }
+  else if(has(D.ref)&&has(D.session_high)&&has(D.session_low)){ J={ref:D.ref,high:D.session_high,low:D.session_low}; jLabel=D.session||''; }
+  else if(S && has(S.ref)&&has(S.high)&&has(S.low)){ J=S; jLabel=S.label||''; }
+  if(J && Number(J.high)>=Number(J.low)){
+    const ref=Number(J.ref), hi=Number(J.high), lo=Number(J.low);
+    const dist=Math.max(hi-ref,ref-lo);
+    h+='<section><h2>江波圖關卡 <small>'+e(jLabel)+'</small></h2><table class="grid5"><tr>'
+      +'<th>+1D</th><th>+0.5D</th><th class="mid">多空線</th><th>−0.5D</th><th>−1D</th></tr><tr>'
+      +[1,0.5,0,-0.5,-1].map(k=>'<td class="level'+(k===0?' mid':'')+'">'+f(ref+k*dist)+'</td>').join('')
+      +'</tr></table><p class="note small">D＝'+f(dist)+'（本盤高點或低點距多空線較遠的距離）｜本盤最高 '+f(hi)+'｜最低 '+f(lo)+'</p></section>';
+  }
+
+  h+='<footer>'+(D.source?('<div>資料來源：'+e(D.source)+(D.generated_at?('｜資料產生時間 '+e(D.generated_at)+'（台北時間）'):'')+'</div>'):'')
+    +'<div class="foot"><b>僅供分析參考，非投資建議</b><span>天天STOCK v7.30</span></div></footer>';
+
+  const css='@page{size:A4 portrait;margin:9mm}'
+    +'*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+    +'html,body{margin:0;padding:0;background:#fff;color:#111;font-family:"PingFang TC","Noto Sans TC","Noto Sans CJK TC",sans-serif;color-scheme:light}'
+    +'body{font-size:11pt;line-height:1.38}'
+    +'.sheet{width:192mm;max-width:100%;margin:0 auto;background:#fff}'
+    +'h1{font-size:21pt;line-height:1.25;margin:0 0 5px}'
+    +'header{border-bottom:2px solid #1e3a5f;padding-bottom:6px}'
+    +'.product{font-size:12pt}.times{font-size:9.5pt;color:#333;margin-top:3px}'
+    +'.snapshot{display:inline-block;margin-top:4px;padding:2px 7px;background:#e8f1fb;border:1px solid #8bb5df;border-radius:4px;color:#123e6b;font-size:10pt}'
+    +'.hero{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:9px 0 0;padding:9px 13px;border:1.5px solid;border-radius:7px}'
+    +'.bull{background:#fff0f0;border-color:#d9534f;color:#b91c1c}.bear{background:#edf8f0;border-color:#3c9b57;color:#137333}.neutral{background:#fff9e6;border-color:#c9a227;color:#805b00}'
+    +'.light{font-size:25pt;font-weight:800;line-height:1.2}.price{text-align:right;white-space:nowrap;color:#111}.price span{display:block;font-size:10pt;color:#444}.price b{font-size:23pt;line-height:1.1}'
+    +'section{margin-top:11px;break-inside:avoid;page-break-inside:avoid}'
+    +'h2{font-size:13pt;line-height:1.3;margin:0 0 5px;padding-left:7px;border-left:4px solid #1e3a5f;color:#17365d}'
+    +'h2 small{font-size:10pt;font-weight:400;color:#444;margin-left:6px}'
+    +'table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center}'
+    +'th,td{border:1px solid #cbd2da;padding:4px 4px;vertical-align:middle;overflow-wrap:anywhere}'
+    +'th{background:#edf1f5;color:#222;font-weight:700;font-size:10pt}'
+    +'.left{text-align:left;padding-left:7px}.note{margin:4px 0 0}.first{margin:0 0 4px}'
+    +'.small,td small{font-size:9pt;color:#444}.warn{color:#8a4b00;font-size:10pt;margin-top:4px}'
+    +'.tf{break-inside:avoid;page-break-inside:avoid}.sub td{text-align:left;background:#fafafa;font-size:10pt;padding:3px 7px;border-bottom:1.5px solid #aeb8c4}'
+    +'.level{font-size:13pt;font-weight:700}.mid{background:#fff6d6}'
+    +'footer{margin-top:12px;padding-top:6px;border-top:1px solid #aaa;font-size:9pt;color:#444}'
+    +'.foot{display:flex;justify-content:space-between;gap:8px;margin-top:2px;font-size:10.5pt;color:#111}'
+    +'.tools{max-width:192mm;margin:0 auto 14px;padding:10px 12px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:7px;font-size:14px;line-height:1.6}'
+    +'.tools button{font:inherit;font-weight:700;padding:8px 18px;margin-bottom:5px;border:0;border-radius:18px;background:#1d4ed8;color:#fff;cursor:pointer}'
+    +'@media screen{body{padding:14px}}'
+    +'@media screen and (max-width:600px){body{padding:9px;font-size:13px}h1{font-size:22px}.light{font-size:25px}.price b{font-size:25px}th{font-size:11px}td{padding:4px 2px}.level{font-size:14px}}'
+    +'@media print{html,body{padding:0;margin:0;background:#fff!important}.tools{display:none!important}.sheet{width:192mm;max-width:none;margin:0}.sheet.scaled{zoom:var(--pdf-scale);width:var(--pdf-width)}.hero,header,footer,tr{break-inside:avoid;page-break-inside:avoid}}';
+
+  const html='<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>'+e(title)+'</title><style>'+css+'</style></head>'
+    +'<body><div class="tools"><button type="button" onclick="window.print()">📄 列印／另存為 PDF</button><div>Mac：目的地選「另存為 PDF」。<br>iPhone：分享 → 列印 → 兩指放大預覽 → 分享存檔。</div></div><main class="sheet">'+h+'</main></body></html>';
+  return {title:title,html:html};
+}
+function flPdfFit(w){
+  try{
+    const doc=w.document, sheet=doc.querySelector('.sheet');
+    if(!sheet) return;
+    sheet.removeAttribute('style');
+    sheet.classList.remove('scaled');
+    sheet.style.width='192mm'; sheet.style.maxWidth='none';
+    const probe=doc.createElement('div');
+    probe.style.cssText='position:absolute;visibility:hidden;width:1px;height:272mm;';
+    doc.body.appendChild(probe);
+    const limit=probe.getBoundingClientRect().height;
+    const height=sheet.getBoundingClientRect().height;
+    probe.remove();
+    sheet.removeAttribute('style');
+    if(limit>0 && height>limit){
+      const z=Math.floor(limit/height*1000)/1000;
+      sheet.style.setProperty('--pdf-scale',String(z));
+      sheet.style.setProperty('--pdf-width',(192/z).toFixed(2)+'mm');
+      sheet.classList.add('scaled');
+    }
+  }catch(err){}
+}
+function saveFuturesLightPdf(){
+  if(FLBUSY || !FL || !FL.ok || FL.state==='running' || (!FL.light && !FL.light_label) || (FL.symbol && FL.symbol!==FL_SYM)){
+    alert('多空燈資料尚未載入，請稍候再按'); return;
+  }
+  let report;
+  try{ report=flPdfReport(FL,AV,AVSESS,new Date()); }
+  catch(err){ alert('產生 PDF 報告失敗：'+(err&&err.message||err)); return; }
+  const write=(w)=>{
+    w.document.open(); w.document.write(report.html); w.document.close();
+    w.document.title=report.title;
+    w.addEventListener('beforeprint',()=>flPdfFit(w));
+    flPdfFit(w);
+  };
+  let w=null;
+  try{ w=window.open('','_blank'); }catch(err){ w=null; }
+  if(w){
+    try{
+      write(w);
+      w.setTimeout(()=>{ try{ if(!w.closed){ w.focus(); flPdfFit(w); w.print(); } }catch(err){} },350);
+      return;
+    }catch(err){ try{ w.close(); }catch(e2){} }
+  }
+  try{
+    let old=document.getElementById('fl-pdf-frame');
+    if(old) old.remove();
+    const frame=document.createElement('iframe');
+    frame.id='fl-pdf-frame'; frame.title=report.title;
+    frame.style.cssText='position:fixed;left:-10000px;top:0;width:210mm;height:297mm;border:0;';
+    document.body.appendChild(frame);
+    const fw=frame.contentWindow;
+    write(fw);
+    const original=document.title;
+    document.title=report.title;
+    const restore=()=>{ if(document.title===report.title) document.title=original; };
+    fw.addEventListener('afterprint',restore);
+    setTimeout(()=>{ try{ fw.focus(); flPdfFit(fw); fw.print(); }catch(err){ restore(); alert('無法開啟列印視窗，請允許此網站開啟彈出式視窗後再按一次'); } },350);
+  }catch(err){ alert('無法開啟列印視窗，請允許此網站開啟彈出式視窗後再按一次'); }
+}
+
 function renderFuturesLight(){
   const m=document.getElementById('main');
   if(!FL && !FLBUSY){ loadFuturesLight(false); return; }
-  let h='<div class="grp-bar"><div class="x-title">🚦 布林期貨多空燈 <span class="rs-badge" style="margin-left:4px">60分 240T／120T</span></div>'
-    +'<button class="scan-btn" onclick="FL=null;loadFuturesLight(true)"'+(FLBUSY?' disabled':'')+'>'+(FLBUSY?'更新中…':'↻ 重新計算')+'</button></div>';
+  let h='<div class="grp-bar fl-head" style="flex-wrap:wrap"><div class="x-title">🚦 布林期貨多空燈 <span class="rs-badge" style="margin-left:4px">60分 240T／120T</span></div>'
+    +'<button class="scan-btn" onclick="FL=null;loadFuturesLight(true)"'+(FLBUSY?' disabled':'')+'>'+(FLBUSY?'更新中…':'↻ 重新計算')+'</button><button type="button" class="scan-btn fl-pdf-btn" style="white-space:nowrap;background:#f8fafc;color:#0f172a" onclick="saveFuturesLightPdf()">📄 存成 PDF</button></div>';
   h+='<div class="fl-sym-bar">'
     +[['MTX','小台近全（台指期）'],['TMF','微台近全'],['NYF','0050期近全']].map(([k,l])=>
       '<button class="fl-sym-btn'+(FL_SYM===k?' on':'')+'" onclick="setFlSym(\\''+k+'\\')">'+l+'</button>'

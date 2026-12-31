@@ -1,0 +1,56 @@
+name: 天天STOCK 盤後預算快照 (v7.28)
+
+on:
+  schedule:
+    # 週一～週五 台北時間 14:10（UTC 06:10）
+    - cron: '10 6 * * 1-5'
+    # 週一～週五 台北時間 19:30（UTC 11:30）
+    - cron: '30 11 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tiantian-stock-snapshots
+  cancel-in-progress: true
+
+jobs:
+  build-snapshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: 取得程式碼
+        uses: actions/checkout@v4
+
+      - name: 設定 Python 環境
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: api/requirements.txt
+
+      - name: 安裝相依套件
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r api/requirements.txt
+
+      - name: 計算全市場盤後快照
+        run: |
+          python scripts/build_snapshot.py --out snapshots_out
+
+      - name: 推送快照到獨立 snapshots 分支（不觸發 Render 重部署）
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          TMP_DIR=$(mktemp -d)
+          cp -r snapshots_out/* "$TMP_DIR/"
+
+          git checkout --orphan snapshots_tmp
+          git rm -rf . >/dev/null 2>&1 || true
+          cp -r "$TMP_DIR"/* .
+          git add -A
+          TZ='Asia/Taipei' TS=$(date '+%Y-%m-%d %H:%M')
+          git commit -m "chore(snapshot): 盤後快照 ${TS} (台北時間)"
+          git push origin HEAD:refs/heads/snapshots --force

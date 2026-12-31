@@ -1,3 +1,27 @@
+# v7.29：改名 ＋ 修正「Too Many Requests」讀取失敗：
+#   (1) 改名：網站上所有使用者看得到的名稱改為中性措辭——「🚦 布林期貨多空燈」、「📐 22T 布林」、「🧭 分時雷達」、「📏 日均線 vs 多空線」；
+#       前端顯示版本號改為 v7.29。程式內部變數名、函式名、API 路徑、JSON key、localStorage key 一律不變。
+#   (2) 修正讀取失敗：前端新增共用安全讀取 safeJson／safeJsonResponse（包裝 window.fetch，所有 fetch 自動套用）：
+#       遇到純文字回應（如「Too Many Requests」）或 HTTP 429／5xx 時，不再丟出 JSON 解析錯誤，改以白話顯示
+#       「資料計算中或伺服器忙碌，x 秒後自動重試」，GET 以 5→10→20 秒退避重試最多 3 次；輪詢間隔一律至少 3 秒（日均線 2 秒改 4 秒）。
+#   (3) 後端向期交所下載逐筆檔遇到 429／5xx 時，依 Retry-After 或 3→6→12→24 秒等待後重試（最多 5 次），不會讓整個任務失敗；
+#       逐筆檔之間至少間隔 0.4 秒，降低被期交所限流的機會。
+#   (4) 布林期貨多空燈冷啟動時，若盤後快照已有 futures-light 的 MTX／TMF／NYF，先直接顯示快照，不必等期交所歷史逐筆檔下載完成。
+#   v7.28 的盤後快照與官方整批收盤資料、所有訊號算法與門檻完全不變。
+# v7.28：全面加速版（盤後預算快照 ＋ 官方整批收盤資料）：
+#   (1) 盤後預算快照：搭配 GitHub Actions（.github/workflows/snapshot.yml，週一～五 14:10／19:30 台北時間自動執行），
+#       預先算好大盤（/api/market-calc）、全市場買訊總表（/api/market-buy-table）、RS 雷達（/api/rs-radar）、
+#       跌深反彈（/api/rebound-radar）、族群點火（/api/ignition-radar）、雙腳候選（/api/double-bottom）、
+#       姍姊期貨多空燈（/api/futures-light），存成 JSON 推到獨立 snapshots 分支（不觸發 Render 重部署）。
+#       網站冷啟動或快取比快照舊時，直接讀 GitHub raw 快照，幾秒內回應並標示「📦 盤後快照，產生時間 xx:xx（台北時間）」；
+#       讀快照設短逾時，失敗自動退回原本即時計算；按「🔄 重新計算／↻ 重新掃描」或 ?refresh=1 仍可強制即時重算。
+#       同時將計算結果與快照寫入本機 /tmp 快取檔，同容器重啟可沿用。
+#   (2) 官方整批收盤資料：透過證交所 MI_INDEX／STOCK_DAY_ALL 與櫃買中心上櫃每日收盤行情一次抓完上市櫃全市場當日 OHLCV，
+#       自動補齊或覆蓋個股當日 K 棒；yfinance 僅用於歷史資料與備援。所有既定訊號算法與門檻（寶塔、10MA、RS、布林、v7.26 三道關卡）完全不變。
+# v7.27：「🚦 姍姊期貨多空燈」分頁新增姍姊「📏 日均線 vs 多空線」獨立一列（唯讀 GET /api/futures-avgline，支援 ?symbol=MTX|TMF|NYF、?session=night|day、?asof=YYYY-MM-DD HH:MM）：
+#        多空線＝該盤參考價（日盤＝前一交易日結算價；夜盤＝當日日盤結算價，與 mis CRefPrice 相同）；日均線＝開盤以來成交量加權平均價（VWAP）。
+#        四狀態：🟢盤中偏多／🟡警戒／🔴主導權轉空／🟢主導權轉多，附白話說明、建議動作、穿越時間與價格、穿越後高低點，並畫出走勢圖（價格、日均線、多空線）。
+#        當日盤用 mis.taifex 1 分K，歷史盤用期交所逐筆檔；背景執行緒計算＋快取，不拖慢原多空燈。原 60分 240T／120T 燈號判定與其他功能完全不變。
 # 天天STOCK - 即時追蹤 + 每日戰報整合版（後端與原 GA Stock v8 相同）
 # v7.26：「去蕪存菁、化繁為簡、大賺小賠」全面限制刪減版（20 項盤點全數落地）：
 #   - 進場核心門檻只留三條：① 寶塔翻紅（收盤突破前2日高，沿用 calc_signal）或「持有」 ② 收盤站上 10MA ③ 基本流動性（今日成交值 ≥ 3,000 萬或 20 日均 ≥ 3,000 萬）。
@@ -70,6 +94,437 @@ def _no_cache(resp):
     # 部署新版後，瀏覽器重新整理保證拿到最新程式，不會再跑舊版
     resp.headers['Cache-Control'] = 'no-store'
     return resp
+
+
+# ════════ v7.28：盤後預算快照 ＋ /tmp 磁碟快取 ＋ 官方整批收盤 OHLCV 引擎 ════════
+import os as _v28_os
+import json as _v28_json
+import tempfile as _v28_tmp
+import threading as _v28_threading
+import re as _v28_re
+import csv as _v28_csv
+import io as _v28_io
+import requests as _v28_req
+from concurrent.futures import ThreadPoolExecutor as _v28_TPE
+
+_SNAP_BASE_URL = _v28_os.environ.get(
+    'SNAPSHOT_BASE_URL',
+    'https://raw.githubusercontent.com/dog871118/ga-stock/snapshots'
+).rstrip('/')
+_SNAP_TMP_DIR = _v28_os.path.join(_v28_tmp.gettempdir(), 'tiantian_v728_cache')
+_SNAP_MANIFEST_TTL = 180   # 每 3 分鐘檢查一次 manifest.json 是否有更新快照
+_SNAP_MANIFEST_CACHE = {'t': 0.0, 'data': None}
+_SNAP_LOCK = _v28_threading.Lock()
+_SNAP_UA = {'User-Agent': 'Mozilla/5.0 (compatible; TianTianStock/7.28)'}
+
+
+def _snap_disabled():
+    return _v28_os.environ.get('SNAPSHOT_DISABLE', '').strip() in ('1', 'true', 'yes')
+
+
+def _snap_ensure_dir():
+    try:
+        _v28_os.makedirs(_SNAP_TMP_DIR, exist_ok=True)
+    except Exception:
+        pass
+
+
+def _snap_disk_path(key):
+    safe = _v28_re.sub(r'[^A-Za-z0-9_.-]+', '_', str(key))
+    return _v28_os.path.join(_SNAP_TMP_DIR, safe + '.json')
+
+
+def _snap_read_disk(key, max_age=86400):
+    try:
+        p = _snap_disk_path(key)
+        if not _v28_os.path.exists(p):
+            return None
+        with open(p, 'r', encoding='utf-8') as f:
+            obj = _v28_json.load(f)
+        ts = float(obj.get('t') or 0.0)
+        if ts <= 0 or (time.time() - ts) > max_age:
+            return None
+        data = obj.get('data')
+        if not isinstance(data, dict):
+            return None
+        return {'t': ts, 'data': data, 'meta': obj.get('meta') or {}}
+    except Exception:
+        return None
+
+
+def _snap_write_disk(key, data, meta=None, ts=None):
+    try:
+        _snap_ensure_dir()
+        p = _snap_disk_path(key)
+        tmp_p = p + '.tmp'
+        payload = {'t': float(ts if ts is not None else time.time()), 'data': data, 'meta': meta or {}}
+        with open(tmp_p, 'w', encoding='utf-8') as f:
+            _v28_json.dump(payload, f, ensure_ascii=False)
+        _v28_os.replace(tmp_p, p)
+    except Exception:
+        pass
+
+
+def _snap_format_label(meta):
+    if not isinstance(meta, dict) or meta.get('live'):
+        return ''
+    hhmm = str(meta.get('hhmm') or '').strip()
+    gen = str(meta.get('generated_at_tw') or '').strip()
+    if not hhmm and len(gen) >= 16:
+        hhmm = gen[11:16]
+    if hhmm:
+        return f'📦 盤後快照，產生時間 {hhmm}（台北時間）'
+    if gen:
+        return f'📦 盤後快照，產生時間 {gen}（台北時間）'
+    return '📦 盤後快照'
+
+
+def _snap_get_manifest(force=False):
+    if _snap_disabled():
+        return None
+    now = time.time()
+    with _SNAP_LOCK:
+        if (not force) and _SNAP_MANIFEST_CACHE['data'] is not None and (now - _SNAP_MANIFEST_CACHE['t'] < _SNAP_MANIFEST_TTL):
+            return _SNAP_MANIFEST_CACHE['data']
+    try:
+        base = _v28_os.environ.get('SNAPSHOT_BASE_URL', _SNAP_BASE_URL).rstrip('/')
+        r = _v28_req.get(f'{base}/manifest.json', headers=_SNAP_UA, timeout=4)
+        if r.status_code == 200:
+            m = r.json()
+            if isinstance(m, dict) and isinstance(m.get('files'), dict):
+                with _SNAP_LOCK:
+                    _SNAP_MANIFEST_CACHE['t'] = time.time()
+                    _SNAP_MANIFEST_CACHE['data'] = m
+                return m
+    except Exception:
+        pass
+    with _SNAP_LOCK:
+        if _SNAP_MANIFEST_CACHE['data'] is not None and (time.time() - _SNAP_MANIFEST_CACHE['t'] < 1800):
+            return _SNAP_MANIFEST_CACHE['data']
+    return None
+
+
+def _snap_tag_payload(data, meta):
+    out = dict(data)
+    lbl = _snap_format_label(meta)
+    out['from_snapshot'] = True
+    out['snapshot_time'] = (meta or {}).get('generated_at_tw') or ''
+    out['snapshot_label'] = lbl
+    if isinstance(out.get('stats'), dict):
+        s2 = dict(out['stats'])
+        s2['from_snapshot'] = True
+        s2['snapshot_label'] = lbl
+        out['stats'] = s2
+    return out
+
+
+def _snap_try_load(key, mem_ts=0.0, max_age=86400):
+    """嘗試從 GitHub snapshots 分支讀取比 mem_ts 新的快照；失敗時若 mem_ts==0 則退回 /tmp 磁碟快取。
+    回傳 (payload_dict, snap_ts, meta_dict) 或 (None, 0.0, None)。"""
+    if _snap_disabled():
+        return None, 0.0, None
+    try:
+        manifest = _snap_get_manifest()
+        if manifest:
+            info = (manifest.get('files') or {}).get(key)
+            if isinstance(info, dict):
+                snap_ts = float(info.get('generated_at_ts') or manifest.get('generated_at_ts') or 0.0)
+                fname = str(info.get('file') or f'{key}.json').strip()
+                if snap_ts > float(mem_ts or 0.0) and (time.time() - snap_ts) <= max_age:
+                    base = _v28_os.environ.get('SNAPSHOT_BASE_URL', _SNAP_BASE_URL).rstrip('/')
+                    r = _v28_req.get(f'{base}/{fname}', headers=_SNAP_UA, timeout=6)
+                    if r.status_code == 200:
+                        payload = r.json()
+                        if isinstance(payload, dict) and payload.get('ok'):
+                            meta = {
+                                'generated_at_ts': snap_ts,
+                                'generated_at_tw': info.get('generated_at_tw') or manifest.get('generated_at_tw') or '',
+                                'hhmm': info.get('hhmm') or manifest.get('hhmm') or '',
+                                'file': fname,
+                            }
+                            tagged = _snap_tag_payload(payload, meta)
+                            _snap_write_disk(key, tagged, meta=meta, ts=snap_ts)
+                            return tagged, snap_ts, meta
+    except Exception:
+        pass
+    if float(mem_ts or 0.0) <= 0.0:
+        disk = _snap_read_disk(key, max_age=max_age)
+        if disk and isinstance(disk.get('data'), dict) and disk['data'].get('ok'):
+            return disk['data'], float(disk['t']), disk.get('meta') or {}
+    return None, 0.0, None
+
+
+def _snap_save_live(key, data):
+    if isinstance(data, dict) and data.get('ok'):
+        _snap_write_disk(key, data, meta={'live': True}, ts=time.time())
+
+
+# ── v7.28 官方整批收盤 OHLCV（證交所 MI_INDEX／STOCK_DAY_ALL ＋ 櫃買中心每日收盤行情）──
+_OFF_LOCK = _v28_threading.Lock()
+_OFF_CACHE = {'t': 0.0, 'data': None}
+_OFF_TTL = 900  # 15 分鐘快取
+
+
+def _off_num(x):
+    if x is None:
+        return None
+    s = str(x).replace(',', '').replace('+', '').strip()
+    if s in ('', '--', '---', 'X', 'N/A', '除權', '除息', '除權息'):
+        return None
+    try:
+        return float(s)
+    except Exception:
+        return None
+
+
+def _off_roc(s):
+    s = _v28_re.sub(r'[^0-9]', '', str(s or ''))
+    if len(s) == 8 and s.startswith('20'):
+        return f'{s[:4]}-{s[4:6]}-{s[6:8]}'
+    if len(s) == 7:
+        try:
+            return f'{int(s[:3]) + 1911:04d}-{s[3:5]}-{s[5:7]}'
+        except Exception:
+            return ''
+    return ''
+
+
+def _off_twse_mi():
+    try:
+        r = _v28_req.get(
+            'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX',
+            params={'response': 'json', 'type': 'ALLBUT0999'},
+            headers=_SNAP_UA, timeout=15
+        )
+        j = r.json()
+        dt = _off_roc(j.get('date'))
+        tbl = next(t for t in j.get('tables', []) if '每日收盤行情' in str(t.get('title', '')))
+        ix = {k.strip(): i for i, k in enumerate(tbl['fields'])}
+        rows = {}
+        for row in tbl['data']:
+            code = str(row[ix['證券代號']]).strip()
+            if not _v28_re.fullmatch(r'[0-9A-Za-z]{4,6}', code):
+                continue
+            c = _off_num(row[ix['收盤價']])
+            if c is None or c <= 0:
+                continue
+            rows[code] = {
+                'date': dt,
+                'open': _off_num(row[ix['開盤價']]) or c,
+                'high': _off_num(row[ix['最高價']]) or c,
+                'low': _off_num(row[ix['最低價']]) or c,
+                'close': c,
+                'volume': _off_num(row[ix['成交股數']]) or 0.0,
+                'market': '上市',
+            }
+        if rows and dt:
+            return rows, dt, '證交所 MI_INDEX'
+    except Exception:
+        pass
+    return {}, '', ''
+
+
+def _off_twse_csv():
+    try:
+        r = _v28_req.get(
+            'https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL',
+            params={'response': 'open_data'},
+            headers=_SNAP_UA, timeout=15
+        )
+        text = r.content.decode('utf-8-sig', errors='ignore')
+        rows, dt = {}, ''
+        for x in _v28_csv.DictReader(_v28_io.StringIO(text)):
+            x = {str(k).strip(): v for k, v in x.items() if k is not None}
+            code = str(x.get('證券代號', '')).strip()
+            if not _v28_re.fullmatch(r'[0-9A-Za-z]{4,6}', code):
+                continue
+            c = _off_num(x.get('收盤價'))
+            if c is None or c <= 0:
+                continue
+            dt = dt or _off_roc(x.get('日期'))
+            rows[code] = {
+                'date': dt,
+                'open': _off_num(x.get('開盤價')) or c,
+                'high': _off_num(x.get('最高價')) or c,
+                'low': _off_num(x.get('最低價')) or c,
+                'close': c,
+                'volume': _off_num(x.get('成交股數')) or 0.0,
+                'market': '上市',
+            }
+        if rows and dt:
+            return rows, dt, '證交所 STOCK_DAY_ALL CSV'
+    except Exception:
+        pass
+    return {}, '', ''
+
+
+def _off_twse_openapi():
+    try:
+        r = _v28_req.get('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL', headers=_SNAP_UA, timeout=12)
+        rows, dt = {}, ''
+        for x in r.json():
+            code = str(x.get('Code', '')).strip()
+            if not _v28_re.fullmatch(r'[0-9A-Za-z]{4,6}', code):
+                continue
+            c = _off_num(x.get('ClosingPrice'))
+            if c is None or c <= 0:
+                continue
+            dt = dt or _off_roc(x.get('Date'))
+            rows[code] = {
+                'date': dt,
+                'open': _off_num(x.get('OpeningPrice')) or c,
+                'high': _off_num(x.get('HighestPrice')) or c,
+                'low': _off_num(x.get('LowestPrice')) or c,
+                'close': c,
+                'volume': _off_num(x.get('TradeVolume')) or 0.0,
+                'market': '上市',
+            }
+        if rows and dt:
+            return rows, dt, '證交所 OpenAPI'
+    except Exception:
+        pass
+    return {}, '', ''
+
+
+def _off_tpex():
+    try:
+        r = _v28_req.get(
+            'https://www.tpex.org.tw/web/stock/aftertrading/otc_quotes_no1430/stk_wn1430_result.php',
+            params={'l': 'zh-tw', 'o': 'json', 'se': 'EW'},
+            headers=_SNAP_UA, timeout=15
+        )
+        t = r.json()['tables'][0]
+        ix = {str(k).strip(): i for i, k in enumerate(t['fields'])}
+        dt = _off_roc(t.get('date'))
+        rows = {}
+        for row in t['data']:
+            code = str(row[ix['代號']]).strip()
+            if not _v28_re.fullmatch(r'[0-9A-Za-z]{4,6}', code):
+                continue
+            c = _off_num(row[ix['收盤']])
+            if c is None or c <= 0:
+                continue
+            rows[code] = {
+                'date': dt,
+                'open': _off_num(row[ix['開盤']]) or c,
+                'high': _off_num(row[ix['最高']]) or c,
+                'low': _off_num(row[ix['最低']]) or c,
+                'close': c,
+                'volume': _off_num(row[ix['成交股數']]) or 0.0,
+                'market': '上櫃',
+            }
+        if rows and dt:
+            return rows, dt, '櫃買中心每日收盤'
+    except Exception:
+        pass
+    try:
+        r = _v28_req.get('https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes', headers=_SNAP_UA, timeout=18)
+        rows, dt = {}, ''
+        for x in r.json():
+            code = str(x.get('SecuritiesCompanyCode', '')).strip()
+            if not _v28_re.fullmatch(r'[0-9A-Za-z]{4,6}', code):
+                continue
+            c = _off_num(x.get('Close'))
+            if c is None or c <= 0:
+                continue
+            dt = dt or _off_roc(x.get('Date'))
+            rows[code] = {
+                'date': dt,
+                'open': _off_num(x.get('Open')) or c,
+                'high': _off_num(x.get('High')) or c,
+                'low': _off_num(x.get('Low')) or c,
+                'close': c,
+                'volume': _off_num(x.get('TradingShares')) or 0.0,
+                'market': '上櫃',
+            }
+        if rows and dt:
+            return rows, dt, '櫃買中心 OpenAPI'
+    except Exception:
+        pass
+    return {}, '', ''
+
+
+def _official_daily_ohlcv(force=False):
+    """一次抓取上市＋上櫃全市場當日官方收盤 OHLCV（15 分鐘記憶體快取）。"""
+    now = time.time()
+    with _OFF_LOCK:
+        if (not force) and _OFF_CACHE['data'] is not None and (now - _OFF_CACHE['t'] < _OFF_TTL):
+            return _OFF_CACHE['data']
+    with _v28_TPE(max_workers=2) as ex:
+        f_tw = ex.submit(_off_twse_mi)
+        f_tp = ex.submit(_off_tpex)
+        tw, tp = f_tw.result(), f_tp.result()
+    if (not tw[0]) or (tp[1] and tw[1] < tp[1]):
+        for fn in (_off_twse_csv, _off_twse_openapi):
+            alt = fn()
+            if alt[0] and ((not tw[0]) or (alt[1] > tw[1])):
+                tw = alt
+            if tw[0] and (not tp[1] or tw[1] >= tp[1]):
+                break
+    rows = {}
+    rows.update(tw[0])
+    rows.update(tp[0])
+    res = {
+        'ok': bool(rows),
+        'date_twse': tw[1],
+        'date_tpex': tp[1],
+        'src_twse': tw[2],
+        'src_tpex': tp[2],
+        'count': len(rows),
+        'rows': rows,
+    }
+    if rows:
+        with _OFF_LOCK:
+            _OFF_CACHE['t'] = time.time()
+            _OFF_CACHE['data'] = res
+    return res
+
+
+def _patch_df_with_official(df, code, off_map=None):
+    """用官方整批收盤資料補上或覆蓋個股當日 K 棒（不改變欄位結構與既有訊號算法）。"""
+    try:
+        if df is None or len(df) == 0:
+            return df
+        c_key = str(code or '').split('.')[0].strip()
+        if not c_key:
+            return df
+        om = off_map if off_map is not None else _official_daily_ohlcv(force=False)
+        row = ((om or {}).get('rows') or {}).get(c_key)
+        if not row or not row.get('date') or not row.get('close'):
+            return df
+        dt = pd.Timestamp(row['date'])
+        out = df.copy()
+        if isinstance(out.columns, pd.MultiIndex):
+            out.columns = out.columns.get_level_values(0)
+        try:
+            idx = pd.to_datetime(out.index).tz_localize(None)
+        except Exception:
+            idx = pd.to_datetime(out.index)
+        out.index = idx
+        last_dt = out.index[-1]
+        if dt < last_dt:
+            return out
+        vals = {
+            'Open': float(row['open']),
+            'High': float(row['high']),
+            'Low': float(row['low']),
+            'Close': float(row['close']),
+            'Adj Close': float(row['close']),
+            'RawClose': float(row['close']),
+            'Volume': float(row['volume']),
+        }
+        if dt == last_dt:
+            for col in out.columns:
+                if col in vals:
+                    out.loc[dt, col] = vals[col]
+        else:
+            new_row = {col: vals[col] for col in out.columns if col in vals}
+            add_df = pd.DataFrame([new_row], index=[dt])
+            out = pd.concat([out, add_df])
+            out = out[~out.index.duplicated(keep='last')].sort_index()
+        return out
+    except Exception:
+        return df
 
 def calc_signal(close_series):
     if len(close_series) < 5:
@@ -274,6 +729,7 @@ def get_signals(stock_id):
         df_d = yf.download(ticker, period="1y", auto_adjust=False, progress=False)
         if df_d.empty or len(df_d) < 5:
             return None
+        df_d = _patch_df_with_official(df_d, stock_id)
         def _col_d(nm):
             try:
                 if isinstance(df_d.columns, pd.MultiIndex):
@@ -1557,24 +2013,42 @@ def mk_analyze(_debug=None):
                     "證交所校正": bool(twse and twse.get('ohlc'))}
     return _clean_json(data)
 
-_MK_CACHE = {'t': 0.0, 'data': None}
+_MK_CACHE = {'t': 0.0, 'data': None, 'snap_meta': None}
 _MK_LOCK = _mk_threading.Lock()
 _MK_TTL = 12 * 60   # 快取 12 分鐘
 
 @app.route('/api/market-calc', methods=['GET'])
 def market_calc():
-    """v7.9：大盤分析即時計算（唯讀；只讀 Yahoo 與證交所公開資料，不寫任何東西）"""
+    """v7.28：大盤分析（優先讀盤後快照，?refresh=1 強制即時重算；唯讀不寫外部）"""
     refresh = request.args.get('refresh') == '1'
     now = time.time()
     c = _MK_CACHE
+    if not refresh:
+        snap, snap_ts, snap_meta = _snap_try_load('market-calc', mem_ts=c['t'])
+        if snap and isinstance(snap.get('market'), dict):
+            with _MK_LOCK:
+                c['data'] = snap['market']; c['t'] = snap_ts; c['snap_meta'] = snap_meta
+            return jsonify({
+                'ok': True, 'market': snap['market'], 'cached': True,
+                'from_snapshot': True,
+                'snapshot_time': (snap_meta or {}).get('generated_at_tw', ''),
+                'snapshot_label': _snap_format_label(snap_meta),
+                'age_sec': max(0, int(time.time() - snap_ts)),
+            })
     if c['data'] is not None and (now - c['t'] < _MK_TTL) and not (refresh and now - c['t'] > 60):
-        return jsonify({'ok': True, 'market': c['data'], 'cached': True, 'age_sec': int(now - c['t'])})
+        resp = {'ok': True, 'market': c['data'], 'cached': True, 'age_sec': int(now - c['t'])}
+        if c.get('snap_meta'):
+            resp['from_snapshot'] = True
+            resp['snapshot_time'] = c['snap_meta'].get('generated_at_tw', '')
+            resp['snapshot_label'] = _snap_format_label(c['snap_meta'])
+        return jsonify(resp)
     with _MK_LOCK:
-        if c['data'] is not None and time.time() - c['t'] < 60:   # 別人剛算好 → 直接用
+        if c['data'] is not None and time.time() - c['t'] < 60 and not refresh:
             return jsonify({'ok': True, 'market': c['data'], 'cached': True, 'age_sec': int(time.time() - c['t'])})
         try:
             data = mk_analyze()
-            c['data'] = data; c['t'] = time.time()
+            c['data'] = data; c['t'] = time.time(); c['snap_meta'] = None
+            _snap_save_live('market-calc', {'ok': True, 'market': data})
             return jsonify({'ok': True, 'market': data, 'cached': False, 'age_sec': 0})
         except Exception as e:
             if c['data'] is not None:
@@ -2105,7 +2579,7 @@ details.dec-fold > summary + * { margin-top: 10px; }
 .more-btn.on { border-color: var(--accent); color: var(--accent); }
 .more-btn.full { grid-column: 1 / -1; }
 
-/* ════════ v7.13：📐 姍姊布林（22T 布林量化篩選；純資訊，不改原本訊號）════════ */
+/* ════════ v7.13：📐 22T 布林（22T 布林量化篩選；純資訊，不改原本訊號）════════ */
 .shan-modes{display:flex;gap:6px;margin:6px 14px;flex-wrap:wrap;}
 .shan-mbtn{flex:1;min-width:96px;padding:8px 6px;border-radius:10px;border:1px solid #1e3a5f;background:#0e1c30;color:#9fb6cc;font-size:12.5px;font-weight:700;cursor:pointer;}
 .shan-mbtn.on{background:#173a5e;border-color:#38bdf8;color:#fff;}
@@ -2236,7 +2710,7 @@ button.rs-heat-pill.short.active{background:rgba(48,209,88,.38);color:#fff;borde
 .rs-probe-rule{margin-top:7px;font-size:11.5px;color:#9cc2e6;line-height:1.6;}
 
 
-/* v7.23：🧭 姍姊分時雷達 */
+/* v7.23：🧭 分時雷達 */
 .sir-box{margin:8px 10px 4px;padding:10px;background:#0b1728;border:1px solid #24507e;border-radius:12px;color:#dbe7f3;}
 .sir-head{display:flex;justify-content:space-between;align-items:center;gap:8px;}
 .sir-refresh{padding:6px 10px;border-radius:8px;border:1px solid #38bdf8;background:#12304f;color:#fff;font-weight:700;cursor:pointer;}
@@ -2296,7 +2770,7 @@ button.rs-heat-pill.short.active{background:rgba(48,209,88,.38);color:#fff;borde
 .bt-banner.mid{border-color:#eab308;background:#27220d}
 .bt-banner.weak{border-color:#f97316;background:#2a170d}
 .bt-banner.bear{border-color:#ef4444;background:#2a1014}
-/* v7.25：🔥 族群同步點火雷達 & 🚦 姍姊期貨多空燈 */
+/* v7.25：🔥 族群同步點火雷達 & 🚦 布林期貨多空燈 */
 .ign-banner{background:linear-gradient(135deg,#1d1428,#101d30);border:1px solid #4c2d6e;border-radius:12px;padding:12px 14px;margin:8px 0}
 .ign-card{background:#111c2b;border:1px solid #243850;border-radius:12px;padding:12px 14px;margin:10px 0}
 .ign-card.first{border-color:#f97316;box-shadow:0 0 0 1px rgba(249,115,22,.22)}
@@ -2355,7 +2829,7 @@ button.rs-heat-pill.short.active{background:rgba(48,209,88,.38);color:#fff;borde
 
 <div class="hdr">
   <div class="hdr-top">
-    <div class="logo">天天STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.26</span></div>
+    <div class="logo">天天STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.29</span></div>
     <div class="hdr-btns" id="trackBtns">
       <button class="hbtn" onclick="toggleSigHelp()">❔ 說明</button>
       <button class="hbtn" id="btnLoad" onclick="loadCloud()">⬇ 載雲端</button>
@@ -2428,6 +2902,98 @@ button.rs-heat-pill.short.active{background:rgba(48,209,88,.38);color:#fff;borde
 </div>
 
 <script>
+// ════════ v7.29：共用安全讀取（所有 fetch 自動套用）════════
+// 伺服器或上游忙碌時可能回純文字（例如「Too Many Requests」）或 HTTP 429／5xx。
+// 這裡統一：先讀文字再判斷是否為 JSON；非 JSON 或 429／5xx 時以白話提示「資料計算中或伺服器忙碌，x 秒後自動重試」，
+// GET 依 5→10→20 秒退避重試最多 3 次；仍失敗則回傳 JSON 格式的錯誤物件，呼叫端不會再出現 JSON 解析錯誤。
+const SAFE_BACKOFF=[5,10,20];
+function safeSleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
+function safeBusyBanner(msg){
+  try{
+    let el=document.getElementById('safeBusyBanner');
+    if(!msg){ if(el) el.style.display='none'; return; }
+    if(!el){
+      el=document.createElement('div'); el.id='safeBusyBanner';
+      el.style.cssText='position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:99999;background:#102a43;border:1px solid #f6c343;color:#fde68a;padding:8px 14px;border-radius:10px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.35);max-width:92vw;text-align:center';
+      (document.body||document.documentElement).appendChild(el);
+    }
+    el.style.display='block'; el.textContent=msg;
+  }catch(e){}
+}
+function safeBusyMsg(sec){ return '資料計算中或伺服器忙碌，'+sec+' 秒後自動重試'; }
+function safeErrObj(status, text){
+  return {ok:false, state:'error', busy:true, http_status:status||0,
+          error:'資料計算中或伺服器忙碌，自動重試多次仍未成功，請稍後再按重新整理'+(status?('（HTTP '+status+'）'):'')};
+}
+function safeJsonResponse(status, obj){
+  return new Response(JSON.stringify(obj), {status: status, headers: {'Content-Type':'application/json; charset=utf-8'}});
+}
+// 判斷回應是否「忙碌／非 JSON」：回傳 {busy, json, text, status}
+async function safeInspect(resp){
+  let text='';
+  try{ text=await resp.clone().text(); }catch(e){ text=''; }
+  const st=resp.status;
+  let parsed=undefined, isJson=false;
+  const t=(text||'').trim();
+  if(t && (t[0]==='{' || t[0]==='[')){ try{ parsed=JSON.parse(t); isJson=true; }catch(e){ isJson=false; } }
+  const busy = (st===429) || (st>=500) || !isJson;
+  return {busy:busy, json:parsed, text:text, status:st, isJson:isJson};
+}
+const _safeRawFetch = window.fetch.bind(window);
+async function safeFetch(input, init){
+  init = init || {};
+  const method=String(init.method || (input && input.method) || 'GET').toUpperCase();
+  const url=typeof input==='string' ? input : ((input && input.url) || '');
+  const isPing = url.indexOf('/api/ping')>=0;
+  // 只有 GET 會自動重試；POST（存雲端等）不自動重送，避免重複寫入
+  const maxRetry = (method==='GET' && !isPing) ? SAFE_BACKOFF.length : 0;
+  let last={status:0, text:''};
+  for(let attempt=0; attempt<=maxRetry; attempt++){
+    let resp=null;
+    try{
+      const opt=Object.assign({}, init);
+      // 呼叫端的短逾時不應中斷退避等待；每次嘗試各自以原逾時計算（沒有設定時 60 秒）
+      if(opt.signal){ opt.signal=AbortSignal.timeout(opt._safeTimeoutMs || 90000); }
+      resp=await _safeRawFetch(input, opt);
+    }catch(e){
+      last={status:0, text:String(e && e.message || e)};
+      if(attempt<maxRetry){
+        const sec=SAFE_BACKOFF[attempt];
+        safeBusyBanner(safeBusyMsg(sec));
+        await safeSleep(sec*1000);
+        continue;
+      }
+      safeBusyBanner('');
+      if(method!=='GET' || isPing) throw e;
+      return safeJsonResponse(200, safeErrObj(0, last.text));
+    }
+    const info=await safeInspect(resp);
+    if(!info.busy){
+      if(attempt>0) safeBusyBanner('');
+      return resp;
+    }
+    last={status:info.status, text:info.text};
+    if(attempt<maxRetry){
+      let sec=SAFE_BACKOFF[attempt];
+      try{ const ra=parseInt(resp.headers.get('Retry-After')||'',10); if(ra>0) sec=Math.max(sec, Math.min(ra,60)); }catch(e){}
+      safeBusyBanner(safeBusyMsg(sec));
+      await safeSleep(sec*1000);
+      continue;
+    }
+    safeBusyBanner('');
+    // 原本就是 JSON 的 5xx 錯誤（例如後端回 {"ok":false,"error":"計算失敗：…"}）保留原內容，只在非 JSON 時改成白話錯誤
+    if(info.isJson && info.status!==429) return resp;
+    if(isPing) return resp;  // 喚醒檢查只看 HTTP 狀態，保留原始回應
+    return safeJsonResponse(200, safeErrObj(info.status, info.text));
+  }
+  return safeJsonResponse(200, safeErrObj(last.status, last.text));
+}
+window.fetch = safeFetch;
+// 共用安全讀取函式：回傳解析後的 JSON；忙碌或非 JSON 時已自動退避重試，最後仍失敗則回傳 {ok:false,state:'error',error:'資料計算中或伺服器忙碌…'}
+async function safeJson(url, init){
+  const r=await safeFetch(url, init);
+  try{ return await r.json(); }catch(e){ return safeErrObj(r.status, ''); }
+}
 const GK = 'ga_g_v5', HK = 'ga_h_v5', SK = 'ga_sig_v5';
 const DN = ['自選群組1','自選群組2','自選群組3','自選群組4','自選群組5','自選群組6','自選群組7','自選群組8','自選群組9','自選群組10'];
 const SPECIAL_GROUPS = [
@@ -3096,7 +3662,7 @@ async function scan(gi){
         s.new_low_10=r.new_low_10; s.vol_ratio=r.vol_ratio; s.data_date=r.data_date;
         s.bb_up=r.bb_up; s.bb_mid=r.bb_mid; s.bb_low=r.bb_low;
         s.bb_pct=r.bb_pct; s.bb_bw=r.bb_bw; s.bb_state=r.bb_state;
-        SHAN_KEYS.forEach(k=>{ if(r[k]!==undefined) s[k]=r[k]; });   // v7.13：姍姊布林欄位（只存數值，不存說明文字，快照不會變太大）
+        SHAN_KEYS.forEach(k=>{ if(r[k]!==undefined) s[k]=r[k]; });   // v7.13：22T 布林欄位（只存數值，不存說明文字，快照不會變太大）
         s.name=r.name||'';
         hs.push({id:s.id,price:r.price,daily:r.daily,weekly:r.weekly});
       }
@@ -5385,7 +5951,7 @@ async function loadMarket(force){
     const r=await fetch('/api/market-calc'+(force?'?refresh=1':''),{signal:AbortSignal.timeout(90000)});
     const j=await r.json();
     if(j && j.ok && j.market && (j.market['波段方向']||j.market['波段溫度'])){
-      MKT=j.market; MKT.__src='calc'; MKT.__cached=!!j.cached; MKT.__stale=!!j.stale;
+      MKT=j.market; MKT.__src='calc'; MKT.__cached=!!j.cached; MKT.__stale=!!j.stale; MKT.__snap_label=j.snapshot_label||'';
       renderMkt(); return;
     }
   }catch(e){}
@@ -5464,7 +6030,7 @@ function renderMkt(){
     </div>
   </div>`;
   h+=`<div class="rpt-date">資料日期：${rg(MKT,'日期')}　產出 ${rg(MKT,'產出時間','')}</div>`;
-  h+= src==='calc' ? `<div class="rpt-src live">● 自動計算・資料日 ${rg(MKT,'日期')}${MKT.__stale?'（⚠ 本次重算失敗，顯示上一次結果）':''}　<a href="javascript:void(0)" onclick="loadMarket(true)" style="color:#38bdf8">🔄 重新計算</a></div>`
+  h+= src==='calc' ? `<div class="rpt-src live">● ${MKT.__snap_label ? MKT.__snap_label : ('自動計算・資料日 '+rg(MKT,'日期'))}${MKT.__stale?'（⚠ 本次重算失敗，顯示上一次結果）':''}　<a href="javascript:void(0)" onclick="loadMarket(true)" style="color:#38bdf8">🔄 重新計算</a></div>`
      : src==='cloud' ? `<div class="rpt-src live">● 已同步雲端（手機／電腦都看得到）</div>`
      : src==='paste' ? `<div class="rpt-src live">● 已匯入今日大盤</div>`
      : `<div class="rpt-src cache">● 內建預覽資料（貼上今日大盤後即更新）</div>`;
@@ -6033,7 +6599,7 @@ function rptTmr(){
 
 // ════════ v7.8：今日漲幅／跌幅前50 ＋ 精選 3+5（多空都列）════════
 let xtab=null;  // null＝自選群組；'up'／'down'／'picks'＝v7.8 新分頁
-const XTABS=[['buytable','✅ 全市場買訊總表'],['rs','🎯 RS主流多空雷達'],['ignition','🔥 族群同步點火'],['rebound','🔄 跌深反彈候選'],['futlight','🚦 姍姊期貨多空燈'],['shan','📐 姍姊布林'],['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5'],['dbl','🦶 雙腳候選清單'],['si','🧩 軟體-系統整合'],['nc','📡 電子中游-網通']];  // v7.26：新增全市場買訊總表為首要分頁
+const XTABS=[['buytable','✅ 全市場買訊總表'],['rs','🎯 RS主流多空雷達'],['ignition','🔥 族群同步點火'],['rebound','🔄 跌深反彈候選'],['futlight','🚦 布林期貨多空燈'],['shan','📐 22T 布林'],['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5'],['dbl','🦶 雙腳候選清單'],['si','🧩 軟體-系統整合'],['nc','📡 電子中游-網通']];  // v7.26：新增全市場買訊總表為首要分頁
 function xsw(t){ xtab=t; renderTabs(); renderX(); window.scrollTo(0,0); }
 function renderX(){ if(xtab==='buytable') renderBuyTable(); else if(xtab==='rs') renderRsRadar(); else if(xtab==='ignition') renderIgnitionRadar(); else if(xtab==='rebound') renderReboundRadar(); else if(xtab==='futlight') renderFuturesLight(); else if(xtab==='picks') renderPicks(); else if(xtab==='dbl') renderDbl(); else if(xtab==='shan') renderShan(); else if(THLIST[xtab]) renderThemeList(xtab); else renderMovers(xtab); }  // v7.26
 
@@ -6378,7 +6944,7 @@ async function pkFetchFive(ids){
       try{
         const r=await fetch('/api/five?id='+encodeURIComponent(id)+'&name='+encodeURIComponent((x&&x.name)||''),{signal:AbortSignal.timeout(30000)});
         const j=await r.json(); if(j&&j.ok){ PKFIVE[id]=j; break; }
-      }catch(e){ await new Promise(rs=>setTimeout(rs,2000)); }
+      }catch(e){ await new Promise(rs=>setTimeout(rs,3000)); }  // v7.29：重試間隔至少 3 秒
     }
     done++; PKMSG='抓候選股五段式（撐壓、前高前低）'+done+'/'+need.length+'…'; if(xtab==='picks') renderPicks();
   };
@@ -6587,7 +7153,7 @@ async function loadRsRadar(refresh){
         if(fails>=8){ got={ok:false,error:'網路連線暫時不穩，請按「↻ 重新掃描」再試'}; break; }
         RSMSG='網路暫時不穩，重新連線中…（第 '+fails+' 次）';
         if(xtab==='rs') renderRsRadar();
-        await new Promise(rs=>setTimeout(rs,1500));
+        await new Promise(rs=>setTimeout(rs,3000));  // v7.29：輪詢間隔至少 3 秒
         continue;
       }
       fails=0;
@@ -6596,7 +7162,7 @@ async function loadRsRadar(refresh){
       RSPROG={done:j.done||0,total:j.total||0,elapsed:j.elapsed||0,stage:j.stage||'掃描全市場活躍股中…'};
       RSMSG=(RSPROG.stage||'掃描全市場活躍股中…')+(RSPROG.total?(' '+RSPROG.done+' / '+RSPROG.total):'')+'（已 '+RSPROG.elapsed+' 秒）';
       if(xtab==='rs') renderRsRadar();
-      await new Promise(rs=>setTimeout(rs,1500));
+      await new Promise(rs=>setTimeout(rs,3000));  // v7.29：輪詢間隔至少 3 秒
     }
     RSR=got||{ok:false,error:'等太久了，請稍後按「↻ 重新掃描」'};
   }catch(e){
@@ -6738,7 +7304,7 @@ async function loadBuyTable(refresh){
         BTPROG={done:j.done||0,total:j.total||0,elapsed:j.elapsed||0,stage:j.stage||'掃描全市場日線中…'};
         BTMSG=BTPROG.stage+(BTPROG.total?(' '+BTPROG.done+'/'+BTPROG.total):'')+(BTPROG.elapsed?('（已 '+BTPROG.elapsed+' 秒）'):'');
         if(xtab==='buytable') renderBuyTable();
-        await new Promise(rs=>setTimeout(rs,2500));
+        await new Promise(rs=>setTimeout(rs,3000));  // v7.29：輪詢間隔至少 3 秒
         continue;
       }
       BT=j; break;
@@ -6747,6 +7313,11 @@ async function loadBuyTable(refresh){
   BTBUSY=false; BTMSG='';
   if(xtab==='buytable') renderBuyTable();
   if(DEC_VIEW==='decide') renderDecide();
+}
+function snapBanner(d){
+  const lbl=(d&&(d.snapshot_label||(d.stats&&d.stats.snapshot_label)))||'';
+  if(!lbl) return '';
+  return '<div style="margin:6px 0 8px;padding:6px 10px;border-radius:8px;background:#102a43;border:1px solid #2b6cb0;color:#90cdf4;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>'+lbl+'</span><span style="color:#7aa8d0;font-size:11px">按右上按鈕可即時重算</span></div>';
 }
 function renderBuyTable(){
   const m=document.getElementById('main'); if(!m) return;
@@ -6762,6 +7333,7 @@ function renderBuyTable(){
   }
   const D=BT;
   if(!D.ok){ m.innerHTML=h+'<div class="empty">'+decEsc(D.error||'掃描失敗')+'</div>'; return; }
+  h+=snapBanner(D);
   const M=D.market||{}, st=D.stats||{};
   const allRows=D.rows||[];
   const wset=getWatchSet();
@@ -6947,6 +7519,7 @@ function renderRsRadar(){
     m.innerHTML=h+'<div class="empty">'+(D.error||'掃描失敗')+'</div>';
     return;
   }
+  h+=snapBanner(D);
   const M=D.market||{}, st=D.stats||{};
   const reg=M.regime||'cash';
   const sm=D.scan_mode||st.scan_mode||'full_market_dynamic';
@@ -7042,7 +7615,7 @@ async function loadReboundRadar(refresh){
       REBPROG={done:j.done||0,total:j.total||0,elapsed:j.elapsed||0,stage:j.stage||'掃描中…'};
       REBMSG=(j.stage||'掃描前主流候選中…')+(j.total?(' '+j.done+'/'+j.total):'')+'（已 '+(j.elapsed||0)+' 秒）';
       if(xtab==='rebound') renderReboundRadar();
-      await new Promise(rs=>setTimeout(rs,2000));
+      await new Promise(rs=>setTimeout(rs,3000));  // v7.29：輪詢間隔至少 3 秒
     }
     REB=got||{ok:false,error:'等太久了，請稍後按「↻ 重新掃描」'};
   }catch(e){
@@ -7083,6 +7656,7 @@ function renderReboundRadar(){
     m.innerHTML=h+'<div class="empty">'+decEsc(D.error||'掃描失敗')+'</div>';
     return;
   }
+  h+=snapBanner(D);
   const M=D.market||{}, st=D.stats||{};
   const trig=!!M.triggered;
   h+='<div class="reb-banner '+(trig?'on':'wait')+'">'
@@ -7174,7 +7748,7 @@ async function loadIgnitionRadar(refresh){
         const pct=(j.total>0)?Math.min(100,Math.round(j.done/j.total*100)):0;
         IGNMSG=(j.stage||'背景掃描中…')+(j.total>0?(' ('+j.done+'/'+j.total+'・'+pct+'%)'):'')+(j.elapsed?('｜'+j.elapsed+'s'):'');
         if(xtab==='ignition') renderIgnitionRadar();
-        await new Promise(rs=>setTimeout(rs,2500));
+        await new Promise(rs=>setTimeout(rs,3000));  // v7.29：輪詢間隔至少 3 秒
         continue;
       }
       IGN=j; break;
@@ -7200,6 +7774,7 @@ function renderIgnitionRadar(){
     m.innerHTML=h+'<div class="empty">'+decEsc(D.error||'掃描失敗')+'</div>';
     return;
   }
+  h+=snapBanner(D);
   const ths=D.ignited_themes||[];
   h+='<div class="ign-banner">'
     +'<div style="font-size:15px;font-weight:800;color:#f8fafc">🔥 族群同步點火雷達 <span style="font-size:12.5px;font-weight:400;color:#bcd0e4">（資料日 '+decEsc(D.data_date||'—')+'｜全市場 '+rsFmt(D.full_market_count,0)+' 檔｜當日點火股 '+rsFmt(D.total_ignited_stocks,0)+' 檔｜點火族群 <b>'+ths.length+'</b> 個）</span></div>'
@@ -7252,9 +7827,9 @@ function renderIgnitionRadar(){
   m.innerHTML=h;
 }
 
-// ════════ v7.25：🚦 姍姊期貨多空燈（唯讀 GET /api/futures-light；沿用期交所近月日夜盤連續 K 線）════════
+// ════════ v7.25：🚦 布林期貨多空燈（唯讀 GET /api/futures-light；沿用期交所近月日夜盤連續 K 線）════════
 let FL_SYM='MTX', FL=null, FLBUSY=false, FLMSG='', FLPROG=null;
-function setFlSym(s){ if(FL_SYM===s && FL) return; FL_SYM=s; FL=null; loadFuturesLight(false); }
+function setFlSym(s){ if(FL_SYM===s && FL) return; FL_SYM=s; FL=null; AV=null; AVSESS=''; loadFuturesLight(false); loadAvgLine(false); }
 async function loadFuturesLight(refresh){
   if(FLBUSY) return;
   FLBUSY=true; FLMSG='喚醒伺服器…'; FLPROG={stage:'喚醒伺服器…',done:0,total:0};
@@ -7277,14 +7852,14 @@ async function loadFuturesLight(refresh){
       }
       FL=j; break;
     }
-  }catch(e){ FL={ok:false,error:'讀取姍姊期貨多空燈失敗：'+(e&&e.message||e)}; }
+  }catch(e){ FL={ok:false,error:'讀取布林期貨多空燈失敗：'+(e&&e.message||e)}; }
   FLBUSY=false; FLMSG='';
   if(xtab==='futlight') renderFuturesLight();
 }
 function renderFuturesLight(){
   const m=document.getElementById('main');
   if(!FL && !FLBUSY){ loadFuturesLight(false); return; }
-  let h='<div class="grp-bar"><div class="x-title">🚦 姍姊期貨多空燈 <span class="rs-badge" style="margin-left:4px">60分 240T／120T</span></div>'
+  let h='<div class="grp-bar"><div class="x-title">🚦 布林期貨多空燈 <span class="rs-badge" style="margin-left:4px">60分 240T／120T</span></div>'
     +'<button class="scan-btn" onclick="FL=null;loadFuturesLight(true)"'+(FLBUSY?' disabled':'')+'>'+(FLBUSY?'更新中…':'↻ 重新計算')+'</button></div>';
   h+='<div class="fl-sym-bar">'
     +[['MTX','小台近全（台指期）'],['TMF','微台近全'],['NYF','0050期近全']].map(([k,l])=>
@@ -7303,6 +7878,7 @@ function renderFuturesLight(){
     m.innerHTML=h+'<div class="empty">'+decEsc(D.error||'計算失敗')+'</div>';
     return;
   }
+  h+=snapBanner(D);
   const dec=(D.decimals!=null)?D.decimals:0;
   const fnum=(x)=> (x==null||isNaN(x))?'—':Number(x).toLocaleString('en-US',{minimumFractionDigits:dec,maximumFractionDigits:dec});
   const m60=D.m60_trend||{};
@@ -7347,7 +7923,113 @@ function renderFuturesLight(){
     h+='</table></div>';
   }
   h+='<div class="x-note">資料來源：'+decEsc(D.source||'期交所逐筆檔＋即時1分K')+'｜產生時間：'+decEsc(D.generated_at||'—')+'</div>';
+  h+=renderAvgLine();  // v7.27：日均線 vs 多空線（獨立一列）
   m.innerHTML=h;
+}
+
+// ════════ v7.27：「日均線 vs 多空線」（唯讀 GET /api/futures-avgline；獨立一列顯示在布林期貨多空燈內）════════
+let AV=null, AVBUSY=false, AVKEY='', AVSESS='', AVTIMER=null;
+function setAvSess(k){ AVSESS=k; if(xtab==='futlight') renderFuturesLight(); }
+async function loadAvgLine(refresh){
+  const key=FL_SYM;
+  if(AVBUSY && AVKEY===key && !refresh) return;
+  AVBUSY=true; AVKEY=key;
+  if(AVTIMER){ clearTimeout(AVTIMER); AVTIMER=null; }
+  try{
+    for(let i=0;i<40;i++){
+      const url='/api/futures-avgline?symbol='+encodeURIComponent(key)+((refresh&&i===0)?'&refresh=1':'');
+      const r=await fetch(url,{signal:AbortSignal.timeout(20000)});
+      const j=await r.json();
+      if(AVKEY!==key) return;
+      if(j && j.state==='running'){
+        if(!AV || AV.symbol!==key) AV={state:'running',symbol:key};
+        if(xtab==='futlight') renderFuturesLight();
+        await new Promise(rs=>setTimeout(rs,4000));  // v7.29：輪詢間隔至少 3 秒
+        continue;
+      }
+      AV=j; break;
+    }
+  }catch(e){ AV={ok:false,state:'error',symbol:key,error:'讀取日均線失敗：'+(e&&e.message||e)}; }
+  if(AVKEY!==key) return;
+  AVBUSY=false;
+  if(xtab==='futlight') renderFuturesLight();
+  if(AV && AV.updating){ AVTIMER=setTimeout(()=>{ if(xtab==='futlight') loadAvgLine(false); },4000); }
+  else if(!AVSESS || true){ AVTIMER=setTimeout(()=>{ if(xtab==='futlight' && AVKEY===FL_SYM) loadAvgLine(false); },60000); }
+}
+function avChart(S,dec){
+  const pts=S.chart||[]; if(pts.length<2) return '';
+  const W=720,H=220,L=58,R=10,T=10,B=24;
+  const ref=Number(S.ref);
+  let lo=Math.min(ref,...pts.map(p=>Math.min(p.c,p.a))), hi=Math.max(ref,...pts.map(p=>Math.max(p.c,p.a)));
+  const pad=(hi-lo)*0.06||1; lo-=pad; hi+=pad;
+  const X=(i)=>L+(W-L-R)*i/(pts.length-1);
+  const Y=(v)=>T+(H-T-B)*(hi-v)/(hi-lo);
+  const path=(k)=>pts.map((p,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(p[k]).toFixed(1)).join(' ');
+  let g='';
+  for(let k=0;k<=4;k++){ const v=lo+(hi-lo)*k/4; const y=Y(v); g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y.toFixed(1)+'" y2="'+y.toFixed(1)+'" stroke="#1e3350"/>'
+    +'<text x="'+(L-4)+'" y="'+(y+4).toFixed(1)+'" fill="#9fb6cc" font-size="11" text-anchor="end">'+v.toFixed(dec)+'</text>'; }
+  const step=Math.max(1,Math.round(pts.length/7));
+  for(let i=0;i<pts.length;i+=step){ g+='<text x="'+X(i).toFixed(1)+'" y="'+(H-6)+'" fill="#9fb6cc" font-size="11" text-anchor="middle">'+pts[i].t+'</text>'; }
+  (S.crosses||[]).forEach(x=>{
+    if(x.dir!=='up'&&x.dir!=='down') return;
+    const idx=pts.findIndex(p=>p.t===String(x.time).slice(6));
+    if(idx<0) return;
+    g+='<circle cx="'+X(idx).toFixed(1)+'" cy="'+Y(ref).toFixed(1)+'" r="5" fill="'+(x.dir==='down'?'#22c55e':'#ef4444')+'" stroke="#fff" stroke-width="1"/>'
+      +'<text x="'+X(idx).toFixed(1)+'" y="'+(Y(ref)-9).toFixed(1)+'" fill="#fde047" font-size="11" text-anchor="middle">'+x.time.slice(6)+(x.dir==='down'?' 下穿':' 上穿')+'</text>';
+  });
+  const yr=Y(ref).toFixed(1);
+  return '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;background:#0b1626;border-radius:8px;margin-top:8px">'+g
+    +'<line x1="'+L+'" x2="'+(W-R)+'" y1="'+yr+'" y2="'+yr+'" stroke="#facc15" stroke-width="1.6" stroke-dasharray="6 4"/>'
+    +'<text x="'+(W-R-2)+'" y="'+(Number(yr)-4)+'" fill="#facc15" font-size="11" text-anchor="end">多空線 '+ref.toFixed(dec)+'</text>'
+    +'<path d="'+path('c')+'" fill="none" stroke="#e5eefb" stroke-width="1.4"/>'
+    +'<path d="'+path('a')+'" fill="none" stroke="#38bdf8" stroke-width="2"/>'
+    +'</svg>'
+    +'<div style="font-size:12px;color:#cbd5e1;margin-top:2px"><span style="color:#e5eefb">━</span> 價格（1分K收盤）　<span style="color:#38bdf8">━</span> 日均線　<span style="color:#facc15">┄</span> 多空線（平盤）</div>';
+}
+function renderAvgLine(){
+  if(!AV || AV.symbol!==FL_SYM){ if(!AVBUSY) loadAvgLine(false); }
+  let h='<div class="grp-bar" style="margin-top:14px"><div class="x-title">📏 日均線 vs 多空線 <span class="rs-badge" style="margin-left:4px">v7.27 盤中成本線</span></div>'
+    +'<button class="scan-btn" onclick="loadAvgLine(true)"'+(AVBUSY?' disabled':'')+'>'+(AVBUSY?'更新中…':'↻ 更新')+'</button></div>';
+  if(!AV || AV.symbol!==FL_SYM || (AV.state==='running' && !AV.sessions)){
+    return h+'<div class="rs-prog"><div class="rs-prog-t">讀取期交所 1 分K，計算日均線與多空線…</div><div class="rs-prog-sub">背景計算，不影響上方多空燈</div></div>';
+  }
+  if(!AV.ok){ return h+'<div class="empty">'+decEsc(AV.error||'計算失敗')+'</div>'; }
+  const dec=(AV.decimals!=null)?AV.decimals:0;
+  const f=(x,d)=> (x==null||isNaN(x))?'—':Number(x).toLocaleString('en-US',{minimumFractionDigits:(d==null?dec:d),maximumFractionDigits:(d==null?dec:d)});
+  const sg=(x,d)=> (x==null||isNaN(x))?'—':((x>0?'+':'')+f(x,d));
+  const ss=AV.sessions||{};
+  const pick=(AVSESS && ss[AVSESS])?AVSESS:AV.default_session;
+  h+='<div class="fl-sym-bar">'+[['N','🌙 夜盤'],['D','☀️ 日盤']].map(([k,l])=>
+      '<button class="fl-sym-btn'+(pick===k?' on':'')+'" onclick="setAvSess(\\''+k+'\\')">'+l+(ss[k]&&ss[k].label?('（'+decEsc(ss[k].label.replace(/^(夜盤|日盤) /,''))+'）'):'')+'</button>').join('')+'</div>';
+  const S=ss[pick];
+  if(!S){ return h+'<div class="empty">沒有這一盤的資料</div>'; }
+  if(S.error){ return h+'<div class="empty">'+decEsc(S.label||'')+'：'+decEsc(S.error)+'</div>'; }
+  const cls=S.color==='bull'?'bull':(S.color==='bear'?'bear':'neutral');
+  h+='<div class="fl-banner '+cls+'">'
+    +'<div class="fl-title">'+decEsc(S.emoji||'')+' '+decEsc(S.state_name||'—')+' <span style="font-size:13px;font-weight:400;color:#cbd5e1">（'+decEsc(AV.name||'')+'｜'+decEsc(S.label||'')+'｜最後 1 分K '+decEsc(S.last_bar||'—')+(S.closed?'｜已收盤':'')+'）</span></div>'
+    +'<div class="fl-rule">'+decEsc(S.explain||'')+'</div>'
+    +'<div class="fl-rule" style="margin-top:4px"><b>建議：</b>'+decEsc(S.action||'')+'</div>'
+    +(S.approaching?'<div style="margin-top:4px;font-size:12px;color:#fde047">⚠ '+decEsc(S.approaching)+'</div>':'')
+    +'</div>';
+  const lc=S.last_cross, ac=S.after_cross;
+  let crossTxt='本盤日均線尚未穿越';
+  if(lc){
+    crossTxt=(lc.dir==='down'?'日均線下穿多空線':'日均線上穿多空線')+'：'+decEsc(lc.time)+'，當時價格 '+f(lc.price)+'（日均線 '+f(lc.avg,dec+1)+'）';
+    const rel=(S.crosses||[]).filter(x=>x.dir==='release_bear'||x.dir==='release_bull');
+    if(rel.length){ const r=rel[rel.length-1]; crossTxt+='；其後 '+decEsc(r.time)+' 價格'+(r.dir==='release_bear'?'站回':'跌破')+'日均線且日均線'+(r.dir==='release_bear'?'翻揚':'下彎')+'，主導權狀態解除'; }
+  }
+  h+='<div class="fl-kv-grid">'
+    +'<div class="fl-kv"><div class="fl-kv-l">現價</div><div class="fl-kv-v">'+f(S.price)+'</div><div class="fl-kv-s">距多空線 '+sg(S.price_minus_ref)+'｜距日均線 '+sg(S.price_minus_avg,dec+1)+'</div></div>'
+    +'<div class="fl-kv"><div class="fl-kv-l">多空線（平盤參考價）</div><div class="fl-kv-v">'+f(S.ref)+'</div><div class="fl-kv-s">'+decEsc(S.ref_source||'')+'</div></div>'
+    +'<div class="fl-kv"><div class="fl-kv-l">日均線（開盤以來均價）</div><div class="fl-kv-v">'+f(S.avg,dec+1)+' '+sirSlope(S.avg_dir)+'</div><div class="fl-kv-s">日均線 − 多空線：<b>'+sg(S.avg_minus_ref,dec+1)+'</b> 點</div></div>'
+    +'<div class="fl-kv"><div class="fl-kv-l">穿越紀錄</div><div class="fl-kv-v" style="font-size:13px">'+crossTxt+'</div><div class="fl-kv-s">'
+      +(ac?('穿越後'+(ac.kind==='low'?'最低 ':'最高 ')+f(ac.price)+'（'+decEsc(ac.time)+'），距穿越時價格 '+f(ac.from_cross)+' 點、距多空線 '+f(ac.from_ref)+' 點'):'本盤最高 '+f(S.high)+'（'+decEsc(S.high_time)+'）／最低 '+f(S.low)+'（'+decEsc(S.low_time)+'）')+'</div></div>'
+    +'</div>';
+  h+=avChart(S,dec);
+  h+='<div class="x-note">'+decEsc(AV.rule||'')+'<br>日均線算法：'+decEsc(S.avg_method||'')+'｜資料：'+decEsc(S.source||'')+'｜合約 '+decEsc(S.contract||'')
+    +'｜本盤最高 '+f(S.high)+'／最低 '+f(S.low)+(S.cut_at?('｜回放到 '+decEsc(S.cut_at)):'')+'｜產生時間 '+decEsc(AV.generated_at||'')+(AV.updating?'（更新中）':'')
+    +'<br>這一列是盤中成本結構的參考，獨立顯示，不改變上方 60分 240T／120T 多空燈的判定。</div>';
+  return h;
 }
 
 // ════════ v7.10：雙腳候選清單（W底；只在大盤多頭時亮買點）════════
@@ -7390,7 +8072,7 @@ function renderDbl(){
     +(R.ok?R.wave+'（分 '+dblNum(R.score,0)+'／信心 '+(R.conf||'—')+'）':'抓不到大盤資料，保守視為非多頭')+'；只有「偏多」才算多頭。</span></div>';
   const stale=(R.date&&D.stock_date&&R.date!==D.stock_date)?'<span style="color:#ff9f0a">⚠ 日期不同：'+(R.date<D.stock_date?'大盤資料較舊':'個股資料較舊')+'</span>':'兩邊同日';
   const bs=D.by_status||{}, sk=D.skipped||{}, inf=D.info||{};
-  h+='<div class="pk-box">大盤資料日 <b>'+(R.date||'—')+'</b>（收盤 '+(R.close||'—')+'）／個股資料日 <b>'+(D.stock_date||'—')+'</b>'+(D.stale_n?'（另有 '+D.stale_n+' 檔資料日較舊）':'')+'　'+stale
+  h+=snapBanner(D)+'<div class="pk-box">大盤資料日 <b>'+(R.date||'—')+'</b>（收盤 '+(R.close||'—')+'）／個股資料日 <b>'+(D.stock_date||'—')+'</b>'+(D.stale_n?'（另有 '+D.stale_n+' 檔資料日較舊）':'')+'　'+stale
     +'<br>掃描 '+D.scanned+' 檔（成交值前300＋自選股 '+(inf.watch_added||0)+' 檔），找到候選 <b>'+D.n+'</b> 檔：已突破(首根) '+(bs['已突破']||0)+'、待突破頸線 '+(bs['待突破頸線']||0)+'、第二腳成形中 '+(bs['第二腳成形中']||0)+'、突破後回落／續漲(不追) '+((bs['突破後回落']||0)+(bs['突破後續漲']||0))
     +'<br>條件齊全（首根突破＋停損≤12%＋風報比≥2）<b>'+D.n_qual+'</b> 檔；亮買點 <b style="color:#ff453a">'+D.n_buy+'</b> 檔；被大盤擋掉 '+D.n_suppressed+' 檔'
     +'<br><span style="color:#7aa8d0">掃描耗時 '+D.scan_sec+' 秒，快取已 '+Math.round((D.age_sec||0)/60)+' 分鐘（30 分鐘內不重掃）；另排除：今天剛創新低的第二腳 '+(sk.today_low||0)+'、已跌破停損 '+(sk.stopped||0)+'、查無資料 '+(sk.nodata||0)+'</span></div>';
@@ -7417,7 +8099,7 @@ function renderDbl(){
   m.innerHTML=h;
 }
 
-// ════════ v7.13：📐 姍姊布林（22T 布林可量化決策流程）════════
+// ════════ v7.13：📐 22T 布林（22T 布林可量化決策流程）════════
 // 資料來源：自選群組已掃描的 /api/batch 結果（新增欄位 bb22_*、ma5d、vol_ratio_5d…）。參數切換只在瀏覽器重算，不重新抓資料、不做任何 POST。
 // 純資訊篩選：不改原本日線／週線買賣訊號、精選3+5、今日決策的任何結果。
 const SHAN_KEYS=['bb22_mid','bb22_up','bb22_lo','bb22_mid_dir','above_bb22_mid','dist_bb22_lo_pct','bb22_pct',
@@ -7471,7 +8153,7 @@ async function shanLoadCloud(){
   SHAN.busy=false; renderShan();
 }
 
-// ════════ v7.23：🧭 姍姊分時雷達（放在「📐 姍姊布林」分頁上半部；下半部原本個股日線 22T 布林篩選不變）════════
+// ════════ v7.23：🧭 分時雷達（放在「📐 22T 布林」分頁上半部；下半部原本個股日線 22T 布林篩選不變）════════
 // 唯讀 GET /api/shan-intraday?symbol=…；自訂代號只存在本機 localStorage，不做任何 POST。
 const SIR_BUILTIN=[['MTX','小台近全'],['TMF','微台近全'],['NYF','0050期近全'],['TWII','加權日盤'],['0050','0050日盤']];
 const SIR_LS='dd_shan_intraday_custom_v723', SIR_LS_CUR='dd_shan_intraday_cur_v723';
@@ -7517,7 +8199,7 @@ function sirPanel(){
   sirEnsure();
   const D=SIR.data, custom=sirCustom();
   let h='<div class="sir-box">';
-  h+='<div class="sir-head"><div class="x-title">🧭 姍姊分時雷達</div><button class="sir-refresh" onclick="sirLoad(null,true)"'+(SIR.busy?' disabled':'')+'>🔄 重新整理</button></div>';
+  h+='<div class="sir-head"><div class="x-title">🧭 分時雷達</div><button class="sir-refresh" onclick="sirLoad(null,true)"'+(SIR.busy?' disabled':'')+'>🔄 重新整理</button></div>';
   h+='<div class="sir-tabs">'
     +SIR_BUILTIN.map(([k,l])=>'<button class="sir-btn'+(SIR.sym===k?' on':'')+'" onclick="sirPick(\\''+k+'\\')">'+l+'</button>').join('')
     +custom.map(c=>'<span class="sir-cus'+(SIR.sym===c?' on':'')+'"><button class="sir-btn'+(SIR.sym===c?' on':'')+'" onclick="sirPick(\\''+c+'\\')">'+decEsc(c)+'</button><button class="sir-del" title="刪除自訂代號" onclick="sirDel(\\''+c+'\\')">✕</button></span>').join('')
@@ -7575,7 +8257,7 @@ function sirPanel(){
     const S=D.stand||[];
     h+='<div class="sir-sec">⑤ 站穩確認（收K後不再跌破）</div><div class="pk-wrap"><table class="pk-t sir-t"><tr><th>關鍵位</th><th>價位</th><th>狀態</th></tr>'
       +S.map(x=>'<tr><td>'+decEsc(x.level)+'</td><td>'+sirF(x.price,p)+'</td><td style="color:'+(x.key==='hold_above'?'#ff8a80':x.key==='below'?'#7ee787':'#ffd60a')+'">'+decEsc(x.status)+'</td></tr>').join('')+'</table></div>';
-    h+='<div class="sir-small">資料來源：'+decEsc(D.source||'')+(D.contract?'｜合約月份 '+decEsc(D.contract):'')+(D.live_sessions&&D.live_sessions.length?'｜即時疊加 '+decEsc(D.live_sessions.join('、')):'')+'｜產生時間 '+decEsc(D.generated_at||'')+'（台灣時間）<br>姍姊方法為輔助判讀，不取代寶塔線與雙軌制的進出場紀律。</div>';
+    h+='<div class="sir-small">資料來源：'+decEsc(D.source||'')+(D.contract?'｜合約月份 '+decEsc(D.contract):'')+(D.live_sessions&&D.live_sessions.length?'｜即時疊加 '+decEsc(D.live_sessions.join('、')):'')+'｜產生時間 '+decEsc(D.generated_at||'')+'（台灣時間）<br>分時看盤法為輔助判讀，不取代寶塔線與雙軌制的進出場紀律。</div>';
   }
   h+='</div><div class="sir-div">📐 以下為原本的個股日線 22T 布林篩選</div>';
   return h;
@@ -7592,8 +8274,8 @@ function renderShan(){
   const dates=[...new Set(U.list.map(s=>s.data_date).filter(Boolean))].sort();
   const sel=(k,opts)=>'<select onchange="shanSet(\\''+k+'\\',Number(this.value))">'+opts.map(([v,l])=>'<option value="'+v+'"'+(P[k]===v?' selected':'')+'>'+l+'</option>').join('')+'</select>';
   const chk=(k,l)=>'<label><input type="checkbox"'+(P[k]?' checked':'')+' onchange="shanSet(\\''+k+'\\',this.checked)"> '+l+'</label>';
-  let h=sirPanel();  // v7.23：上半部姍姊分時雷達
-  h+='<div class="grp-bar"><div class="x-title">📐 姍姊布林（22T 布林量化篩選）</div></div>';
+  let h=sirPanel();  // v7.23：上半部分時雷達
+  h+='<div class="grp-bar"><div class="x-title">📐 22T 布林（量化篩選）</div></div>';
   h+='<div class="x-note">用自選群組已掃描的資料，在瀏覽器即時篩選（切換參數不重新抓資料）。<b>只是篩選工具，不是買賣訊號</b>；原本的日線／週線訊號、精選3+5 都沒有改。</div>';
   h+='<div class="shan-modes">'
     +[['A','A 中軌順勢多'],['B','B 下軌天地單候選'],['ALL','全部（依評分）']].map(([k,l])=>'<button class="shan-mbtn'+(P.mode===k?' on':'')+'" onclick="shanSet(\\'mode\\',\\''+k+'\\')">'+l+'</button>').join('')+'</div>';
@@ -7862,7 +8544,7 @@ function renderDecide(){
   h+='<div style="margin:10px 4px 4px;display:flex;flex-direction:column;gap:8px">'
     +'<button class="rs-quick-btn" onclick="moreGo(\\'buytable\\')">✅ 開啟全市場買訊總表（三條門檻全列・篩選與排序）</button>'
     +'<button class="rs-quick-btn" onclick="moreGo(\\'rs\\')">🎯 開啟 RS 主流多空雷達（全市場不限檔數＋主流標籤）</button>'
-    +'<button class="rs-quick-btn" onclick="moreGo(\\'ignition\\')">🔥 開啟族群同步點火雷達（個股點火即列・不要求創20日高）</button>'+'<button class="rs-quick-btn" onclick="moreGo(\\'rebound\\')">🔄 開啟跌深反彈候選（全市場跌深 ≥20%・PCB 必掃）</button>'+'<button class="rs-quick-btn" onclick="moreGo(\\'futlight\\')">🚦 開啟姍姊期貨多空燈（60分 240T／120T ＋ 三週期22T布林）</button></div>';
+    +'<button class="rs-quick-btn" onclick="moreGo(\\'ignition\\')">🔥 開啟族群同步點火雷達（個股點火即列・不要求創20日高）</button>'+'<button class="rs-quick-btn" onclick="moreGo(\\'rebound\\')">🔄 開啟跌深反彈候選（全市場跌深 ≥20%・PCB 必掃）</button>'+'<button class="rs-quick-btn" onclick="moreGo(\\'futlight\\')">🚦 開啟布林期貨多空燈（60分 240T／120T ＋ 三週期22T布林）</button></div>';
   h+='<div class="dec-sub" style="margin:4px 4px 0">所有燈號、分數、價位、風報比都是系統自動計算，不是保證。詳細表格請到「更多 → 精選3+5」或「🎯 RS主流多空雷達」。</div></div>';
   m.innerHTML=h;
 }
@@ -9671,6 +10353,7 @@ def _dbl_scan():
     st = _DBL
     try:
         uni, info = _dbl_universe()
+        off_map = _official_daily_ohlcv(force=False)
         st['total'] = len(uni); st['done'] = 0
         cands, skipped = [], {'short': 0, 'none': 0, 'today_low': 0, 'stopped': 0, 'nodata': 0}
         last_dates = {}
@@ -9691,6 +10374,7 @@ def _dbl_scan():
                     else:
                         x = df
                     x = _dbl_clean(x[['Open', 'High', 'Low', 'Close', 'Adj Close', 'Volume']])
+                    x = _patch_df_with_official(x, p['id'], off_map)
                     if len(x) == 0:
                         raise ValueError('nodata')
                     last_dates[p['id']] = str(x.index[-1].date())
@@ -9737,10 +10421,14 @@ def _dbl_market():
 
 @app.route('/api/double-bottom', methods=['GET'])
 def api_double_bottom():
-    """雙腳候選清單（唯讀）。?refresh=1 強制重掃（60 秒內不重複）。state: running／ready／error"""
+    """v7.28 雙腳候選清單（唯讀；優先讀盤後快照，?refresh=1 強制重掃）。state: running／ready／error"""
     st = _DBL
     refresh = request.args.get('refresh') == '1'
     now = time.time()
+    if not refresh:
+        snap, snap_ts, _ = _snap_try_load('double-bottom', mem_ts=st['t'] if st['data'] is not None else 0.0)
+        if snap:
+            return jsonify(_clean(snap))
     with _DBL_LOCK:
         fresh = st['data'] is not None and now - st['t'] < _DBL_TTL and not (refresh and now - st['t'] > 60)
         if not fresh and not st['running']:
@@ -10522,7 +11210,8 @@ def _rs_scan_job(extra_codes, extra_key, refresh):
     st = _RS_JOB
     t0 = time.time()
     try:
-        st['stage'] = '正在抓取上市櫃全市場名單…'
+        st['stage'] = '正在抓取上市櫃全市場名單與官方當日收盤…'
+        off_map = _official_daily_ohlcv(force=refresh)
         code_to_yf, meta_map, disc_info = _discover_dynamic_rs_universe(force=refresh)
         for c in extra_codes:
             if c not in code_to_yf:
@@ -10553,6 +11242,7 @@ def _rs_scan_job(extra_codes, extra_key, refresh):
                 except Exception:
                     sub = None
                 if sub is not None and len(sub) >= 61:
+                    sub = _patch_df_with_official(sub, c, off_map)
                     _cols = [x for x in ['High', 'Low', 'Close', 'RawClose', 'Volume'] if x in sub.columns]
                     stock_frames[c] = sub[_cols].copy()
             del df
@@ -10598,6 +11288,8 @@ def _rs_scan_job(extra_codes, extra_key, refresh):
         gc.collect()
         if not res.get('ok'):
             raise RuntimeError(res.get('error') or '計算失敗')
+        if not extra_key:
+            _snap_save_live('rs-radar', res)
         with _RS_LOCK:
             _RS_CACHE['t'] = time.time()
             _RS_CACHE['data'] = res
@@ -10628,6 +11320,19 @@ def api_rs_radar():
 
     now = time.time()
     st = _RS_JOB
+    if (not refresh) and (not extra_key):
+        mem_ts = _RS_CACHE['t'] if (_RS_CACHE['data'] is not None and _RS_CACHE['extra_key'] == '') else 0.0
+        snap, snap_ts, _ = _snap_try_load('rs-radar', mem_ts=mem_ts)
+        if snap:
+            with _RS_LOCK:
+                _RS_CACHE['t'] = snap_ts
+                _RS_CACHE['data'] = snap
+                _RS_CACHE['extra_key'] = ''
+                st['state'] = 'ready'
+            out = dict(snap)
+            out['state'] = 'ready'
+            out['cached'] = True
+            return jsonify(_clean(out))
     with _RS_LOCK:
         cached = (_RS_CACHE['data'] is not None and _RS_CACHE['extra_key'] == extra_key
                   and (now - _RS_CACHE['t']) < _RS_TTL)
@@ -10871,7 +11576,8 @@ def _bt_scan_job(refresh, asof):
             meta_map = dict(_RS_FRAMES_CACHE.get('meta_map') or {})
             disc_info = _RS_FRAMES_CACHE.get('disc_info')
         else:
-            st['stage'] = '讀取全市場名單（成交值 ≥ 3,000 萬）…'
+            st['stage'] = '讀取全市場名單與官方當日收盤（成交值 ≥ 3,000 萬）…'
+            off_map = _official_daily_ohlcv(force=refresh)
             code_to_yf, meta_map, disc_info = _discover_dynamic_rs_universe(force=refresh)
             yf_to_code = {yf_t: c for c, yf_t in code_to_yf.items()}
             tickers = list(code_to_yf.values())
@@ -10895,6 +11601,7 @@ def _bt_scan_job(refresh, asof):
                     except Exception:
                         sub = None
                     if sub is not None and len(sub) >= 21:
+                        sub = _patch_df_with_official(sub, c, off_map)
                         _cols = [x for x in ['High', 'Low', 'Close', 'RawClose', 'Volume'] if x in sub.columns]
                         stock_frames[c] = sub[_cols].copy()
                 del df
@@ -10912,6 +11619,8 @@ def _bt_scan_job(refresh, asof):
         res = _buy_table_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=time.time() - t0, disc_info=disc_info, asof=asof)
         if not res.get('ok'):
             raise RuntimeError(res.get('error') or '計算失敗')
+        if not asof:
+            _snap_save_live('market-buy-table', res)
         with _BT_LOCK:
             _BT_CACHE[asof] = {'t': time.time(), 'data': res}
             st['state'] = 'ready'
@@ -10933,6 +11642,16 @@ def api_market_buy_table():
     asof = request.args.get('asof', '').strip()
     now = time.time()
     st = _BT_JOB
+    if (not refresh) and (not asof):
+        c0 = _BT_CACHE.get('')
+        snap, snap_ts, _ = _snap_try_load('market-buy-table', mem_ts=c0['t'] if c0 else 0.0)
+        if snap:
+            with _BT_LOCK:
+                _BT_CACHE[''] = {'t': snap_ts, 'data': snap}
+                st['state'] = 'ready'
+            out = dict(snap)
+            out['state'] = 'ready'
+            return jsonify(_clean(out))
     with _BT_LOCK:
         c_entry = _BT_CACHE.get(asof)
         cached = c_entry is not None and (now - c_entry['t']) < _RS_TTL
@@ -11348,7 +12067,8 @@ def _reb_scan_job(refresh, asof):
     st = _REB_JOB
     t0 = time.time()
     try:
-        st['stage'] = '整理前主流與 PCB 必掃名單…'
+        st['stage'] = '整理前主流與 PCB 必掃名單＋官方當日收盤…'
+        off_map = _official_daily_ohlcv(force=refresh)
         code_to_yf, meta_map, disc_info = _reb_discover_universe(force=refresh)
 
         # 若 _RS_FRAMES_CACHE 仍在 15 分鐘內且非強制重抓，直接重用已下載好的日線，只補抓缺漏標的
@@ -11387,6 +12107,7 @@ def _reb_scan_job(refresh, asof):
                 except Exception:
                     sub = None
                 if sub is not None and len(sub) >= 21:
+                    sub = _patch_df_with_official(sub, c, off_map)
                     stock_frames[c] = sub[['Close', 'RawClose', 'Volume']].copy()
             del df
             gc.collect()
@@ -11445,6 +12166,16 @@ def api_rebound_radar():
     sync_mode = request.args.get('sync', '0') == '1'
     now = time.time()
 
+    if (not refresh) and (not asof):
+        c0 = _REB_CACHE.get('')
+        snap, snap_ts, _ = _snap_try_load('rebound-radar', mem_ts=c0['t'] if c0 else 0.0)
+        if snap:
+            with _REB_LOCK:
+                _REB_CACHE[''] = {'t': snap_ts, 'data': snap}
+                _REB_JOB['state'] = 'ready'
+            out = dict(snap)
+            out['state'] = 'ready'
+            return jsonify(_clean_json(out))
     with _REB_LOCK:
         cached = _REB_CACHE.get(asof)
         if (not refresh) and cached and cached.get('data') and (now - cached['t'] < _REB_TTL):
@@ -11700,6 +12431,7 @@ def _ign_dl_frames(codes, code_to_yf, stock_frames, st=None, stage_label='抓取
     missing = [c for c in codes if c not in stock_frames and c in code_to_yf]
     if not missing:
         return
+    off_map = _official_daily_ohlcv(force=False)
     tickers = [code_to_yf[c] for c in missing]
     yf_to_code = {code_to_yf[c]: c for c in missing}
     if st is not None:
@@ -11719,6 +12451,7 @@ def _ign_dl_frames(codes, code_to_yf, stock_frames, st=None, stage_label='抓取
             except Exception:
                 sub = None
             if sub is not None and len(sub) >= 12:
+                sub = _patch_df_with_official(sub, c, off_map)
                 cols = [x for x in ['High', 'Low', 'Close', 'RawClose', 'Volume'] if x in sub.columns]
                 stock_frames[c] = sub[cols].copy()
         del df
@@ -11934,6 +12667,13 @@ def api_ignition_radar():
                 _IGN_CACHE[ck] = (time.time(), res)
         return jsonify(_clean_json(res))
 
+    if not refresh:
+        c0 = _IGN_CACHE.get('live')
+        snap, snap_ts, _ = _snap_try_load('ignition-radar', mem_ts=c0[0] if c0 else 0.0)
+        if snap:
+            with _IGN_LOCK:
+                _IGN_CACHE['live'] = (snap_ts, snap)
+            return jsonify(_clean_json(snap))
     with _IGN_LOCK:
         c = _IGN_CACHE.get('live')
         if c and (not refresh) and (time.time() - c[0] < _IGN_TTL):
@@ -12435,19 +13175,57 @@ def _sh_daily_file_dates():
             ds.append(d)
     return ds
 
+_SH_ZIP_LOCK = _sh_threading.Lock()
+_SH_ZIP_LAST = {'t': 0.0}
+_SH_ZIP_GAP = 0.4          # v7.29：兩次向期交所下載逐筆檔之間至少間隔秒數
+_SH_ZIP_429_WAITS = [3, 6, 12, 24, 30]   # v7.29：遇到 429／5xx 的等待秒數（最多重試 5 次）
+
+
+def _sh_zip_pace():
+    """v7.29：限制向期交所下載逐筆檔的頻率，降低被回 429 的機會"""
+    with _SH_ZIP_LOCK:
+        wait = _SH_ZIP_GAP - (time.time() - _SH_ZIP_LAST['t'])
+        if wait > 0:
+            time.sleep(wait)
+        _SH_ZIP_LAST['t'] = time.time()
+
+
+def _sh_retry_wait(r, waits, k):
+    w = waits[min(k, len(waits) - 1)]
+    try:
+        ra = int(float((r.headers.get('Retry-After') or '').strip()))
+        if ra > 0:
+            w = max(w, min(ra, 60))
+    except Exception:
+        pass
+    return w
+
+
 def _sh_fetch_zip(d):
+    """下載期交所每日逐筆檔。v7.29：遇到 429／5xx 會等待後重試，不會讓整個任務失敗；404 代表當天沒有檔案。"""
     url = 'https://www.taifex.com.tw/file/taifex/Dailydownload/Dailydownload/Daily_%s.zip' % d.strftime('%Y_%m_%d')
-    for attempt in range(2):
+    normal_fail = 0
+    k429 = 0
+    while True:
+        _sh_zip_pace()
         try:
             r = http_requests.get(url, headers=_SH_UA, timeout=40)
             if r.status_code == 200 and r.content[:2] == b'PK':
                 return r.content
             if r.status_code == 404:
                 return None
+            if r.status_code == 429 or r.status_code >= 500 or (r.status_code == 200 and b'Too Many' in r.content[:200]):
+                if k429 < len(_SH_ZIP_429_WAITS):
+                    time.sleep(_sh_retry_wait(r, _SH_ZIP_429_WAITS, k429))
+                    k429 += 1
+                    continue
+                return None
         except Exception:
             pass
+        normal_fail += 1
+        if normal_fail >= 2:
+            return None
         time.sleep(1)
-    return None
 
 def _sh_latest_available_file():
     """找最近一個已公布的逐筆檔日期（最多往回找 6 個平日）"""
@@ -12460,6 +13238,12 @@ def _sh_latest_available_file():
             url = 'https://www.taifex.com.tw/file/taifex/Dailydownload/Dailydownload/Daily_%s.zip' % d.strftime('%Y_%m_%d')
             try:
                 r = http_requests.head(url, headers=_SH_UA, timeout=15)
+                for _k in range(3):  # v7.29：HEAD 遇到 429／5xx 等待後重試
+                    if r.status_code == 429 or r.status_code >= 500:
+                        time.sleep(_sh_retry_wait(r, [3, 6, 12], _k))
+                        r = http_requests.head(url, headers=_SH_UA, timeout=15)
+                    else:
+                        break
                 if r.status_code == 200 and 'zip' in (r.headers.get('content-type', '') + 'zip'):
                     cl = int(r.headers.get('content-length') or 0)
                     if cl == 0 or cl > 10000:
@@ -13349,6 +14133,21 @@ def api_futures_light():
     refresh = request.args.get('refresh', '').strip() in ('1', 'true', 'yes')
     asof = (request.args.get('asof') or '').strip()
     try:
+        # v7.29：冷啟動時若盤後快照已有此商品的多空燈，先直接顯示快照，不必等期交所歷史逐筆檔下載完成
+        if (not refresh) and (not asof):
+            ck0 = f'{sym}:{asof}'
+            with _FL_LOCK:
+                c0 = _FL_CACHE.get(ck0)
+            if not (c0 and time.time() - c0[0] < _SH_FUT_TTL):
+                snap0, snap0_ts, _ = _snap_try_load('futures-light-' + sym, mem_ts=c0[0] if c0 else 0.0)
+                if snap0:
+                    with _FL_LOCK:
+                        _FL_CACHE[ck0] = (snap0_ts, snap0)
+                    try:
+                        _sh_ensure_hist(refresh=False)  # 背景先準備歷史資料，之後按重新計算可即時重算
+                    except Exception:
+                        pass
+                    return jsonify(_clean_json(snap0))
         _sh_ensure_hist(refresh=refresh)
         with _SH_HIST_LOCK:
             have = bool(_SH_HIST['data'].get(sym))
@@ -13363,6 +14162,12 @@ def api_futures_light():
         ck = f'{sym}:{asof}'
         with _FL_LOCK:
             c = _FL_CACHE.get(ck)
+        if (not refresh) and (not asof):
+            snap, snap_ts, _ = _snap_try_load('futures-light-' + sym, mem_ts=c[0] if c else 0.0)
+            if snap:
+                with _FL_LOCK:
+                    _FL_CACHE[ck] = (snap_ts, snap)
+                return jsonify(_clean_json(snap))
         if c and (not refresh) and (time.time() - c[0] < _SH_FUT_TTL):
             return jsonify(_clean_json(c[1]))
 
@@ -13377,11 +14182,567 @@ def api_futures_light():
             return jsonify({'ok': False, 'state': 'error', 'symbol': sym, 'error': '期貨分時資料不足（%d 根）' % len(b5)})
 
         res = _fl_compute(sym, b5, notes=notes)
+        if not asof:
+            _snap_save_live('futures-light-' + sym, res)
         with _FL_LOCK:
             _FL_CACHE[ck] = (time.time(), res)
         return jsonify(_clean_json(res))
     except Exception as ex:
         return jsonify({'ok': False, 'state': 'error', 'symbol': sym, 'error': '計算失敗：' + str(ex)}), 500
+
+
+
+# ════════ v7.27：姍姊「日均線 vs 多空線」（唯讀 GET /api/futures-avgline；併入 🚦 姍姊期貨多空燈分頁，獨立一列）════════
+# 姍的小台走勢圖看法：
+#   多空線＝該盤參考價（平盤）：日盤＝前一交易日結算價；夜盤＝當日日盤結算價（與期交所 mis 即時報價 CRefPrice 相同）。
+#   日均線＝該盤開盤以來的成交量加權平均價（VWAP）。
+# 資料：當日／前一盤＝mis.taifex 1 分K（含成交量）；更早的盤＝期交所每日逐筆檔（逐筆價量，VWAP 精確）。全部在背景執行緒處理並快取。
+_AV_LOCK = _sh_threading.Lock()
+_AV = {'mis': {}, 'ticks': {}, 'settle': {}, 'jobs': {}, 'results': {}}
+_AV_TTL_LIVE = 30
+_AV_TTL_DONE = 600
+_AV_DIR = _sh_os.path.join(_sh_tmp.gettempdir(), 'shan_avgline_v727')
+
+
+def _av_f(x):
+    try:
+        v = float(str(x).replace(',', ''))
+        return v
+    except Exception:
+        return None
+
+
+def _av_third_wed(y, m):
+    return _sh_third_wed(y, m)
+
+
+def _av_front_month(d):
+    """d 當天的近月合約（到期日＝該月第三個星期三；到期日當天仍為該月，隔天換月）"""
+    y, m = d.year, d.month
+    if d > _av_third_wed(y, m):
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return '%04d%02d' % (y, m)
+
+
+def _av_mis_fetch(sym):
+    """讀 mis.taifex 1 分K（沿用 v7.23 的 _sh_mis_1m），快取：交易中 30 秒、已收盤 10 分鐘"""
+    now = time.time()
+    with _AV_LOCK:
+        c = _AV['mis'].get(sym)
+    if c:
+        ttl = _AV_TTL_LIVE if str((c[1] or {}).get('Info', {}).get('Status', '')) == '0' else _AV_TTL_DONE
+        if now - c[0] < ttl:
+            return c[1]
+    d = _sh_mis_1m(sym)
+    if d:
+        with _AV_LOCK:
+            _AV['mis'][sym] = (now, d)
+        return d
+    return c[1] if c else None
+
+
+def _av_mis_bars(d):
+    """mis 1 分K → [(結束時間, o, h, l, c, v)]；時間戳為該分鐘結束時間"""
+    q = d.get('Quote') or {}
+    cdate = str(q.get('CDate') or '')
+    if len(cdate) != 8:
+        return [], q
+    base = _sh_dt.datetime.strptime(cdate, '%Y%m%d')
+    out = []
+    for row in d.get('Ticks') or []:
+        try:
+            t = str(row[0]).zfill(6)
+            o, h, l, c, v = [float(x) for x in row[1:6]]
+        except Exception:
+            continue
+        e = base + _sh_dt.timedelta(hours=int(t[:2]), minutes=int(t[2:4]))
+        if int(t[:2]) < 8:
+            e += _sh_dt.timedelta(days=1)
+        out.append((e, o, h, l, c, v))
+    out.sort(key=lambda x: x[0])
+    return out, q
+
+
+def _av_tick_file(datestr):
+    """期交所每日逐筆檔（YYYY_MM_DD），記憶體＋磁碟快取"""
+    with _AV_LOCK:
+        if datestr in _AV['ticks']:
+            return _AV['ticks'][datestr]
+    fp = _sh_os.path.join(_AV_DIR, 'Daily_%s.zip' % datestr)
+    content = None
+    try:
+        if _sh_os.path.exists(fp) and _sh_os.path.getsize(fp) > 10000:
+            with open(fp, 'rb') as f:
+                content = f.read()
+    except Exception:
+        content = None
+    if not content:
+        d = _sh_dt.datetime.strptime(datestr, '%Y_%m_%d').date()
+        content = _sh_fetch_zip(d)
+        if content:
+            try:
+                _sh_os.makedirs(_AV_DIR, exist_ok=True)
+                with open(fp, 'wb') as f:
+                    f.write(content)
+            except Exception:
+                pass
+    with _AV_LOCK:
+        if len(_AV['ticks']) > 6:
+            _AV['ticks'].clear()
+        _AV['ticks'][datestr] = content
+    return content
+
+
+def _av_next_weekday(d):
+    d = d + _sh_dt.timedelta(days=1)
+    while d.weekday() >= 5:
+        d += _sh_dt.timedelta(days=1)
+    return d
+
+
+def _av_tick_bars(prod, kind, start_date):
+    """從逐筆檔組出某一盤的 1 分K（含逐筆價×量，VWAP 精確）。
+    kind='N'：start_date 15:00（0050期 17:00）起的夜盤，放在下一個平日的逐筆檔；kind='D'：start_date 的日盤。
+    回傳 (bars, exact_pv, month, file_date)；bars=[(結束時間,o,h,l,c,v)]，exact_pv=[逐筆價×量累計用的每根 Σp·q]"""
+    if kind == 'N':
+        fdates = [_av_next_weekday(start_date)]
+        # 假日前夜盤可能落在更後面的檔案，最多再找 3 天
+        for _ in range(3):
+            fdates.append(_av_next_weekday(fdates[-1]))
+    else:
+        fdates = [start_date]
+    nh = 17 if prod == 'NYF' else 15
+    for fd in fdates:
+        content = _av_tick_file(fd.strftime('%Y_%m_%d'))
+        if not content:
+            continue
+        try:
+            z = _sh_zip.ZipFile(_sh_io.BytesIO(content))
+        except Exception:
+            continue
+        names = [n for n in z.namelist() if n.lower().endswith('.csv')] or z.namelist()
+        vol_by_m = {}
+        rows = []
+        sd = start_date.strftime('%Y%m%d')
+        nd = (start_date + _sh_dt.timedelta(days=1)).strftime('%Y%m%d')
+        with z.open(names[0]) as f:
+            first = True
+            for raw in f:
+                if first:
+                    first = False
+                    continue
+                p = raw.split(b',')
+                if len(p) < 6 or p[1].strip().decode('ascii', 'ignore') != prod:
+                    continue
+                m = p[2].strip().decode('ascii', 'ignore')
+                if len(m) != 6 or not m.isdigit():
+                    continue
+                d = p[0].strip().decode('ascii', 'ignore')
+                t = p[3].strip().decode('ascii', 'ignore').zfill(6)
+                if kind == 'N':
+                    if not ((d == sd and t >= '150000') or (d == nd and t <= '050059') or (d > sd and d < nd)):
+                        continue
+                else:
+                    if not (d == sd and '084500' <= t <= '134559'):
+                        continue
+                try:
+                    px = float(p[4])
+                    q = float(p[5]) / 2.0
+                    ts = _sh_dt.datetime.strptime(d + t, '%Y%m%d%H%M%S')
+                except Exception:
+                    continue
+                vol_by_m[m] = vol_by_m.get(m, 0.0) + q
+                rows.append((ts, m, px, q))
+        if not rows:
+            continue
+        month = max(vol_by_m, key=lambda k: vol_by_m[k])
+        st = _sh_dt.datetime.combine(start_date, _sh_dt.time(nh if kind == 'N' else 8, 0 if kind == 'N' else 45))
+        end = _sh_night_end(st) if kind == 'N' else st.replace(hour=13, minute=45)
+        bars = {}
+        for ts, m, px, q in rows:
+            if m != month:
+                continue
+            key = ts.replace(second=0, microsecond=0) + _sh_dt.timedelta(minutes=1)
+            if key > end:
+                key = end
+            if key <= st:
+                key = st + _sh_dt.timedelta(minutes=1)
+            x = bars.get(key)
+            if x is None:
+                bars[key] = [ts, ts, px, px, px, px, q, px * q]
+            else:
+                if ts < x[0]:
+                    x[0] = ts
+                    x[2] = px
+                if ts >= x[1]:
+                    x[1] = ts
+                    x[5] = px
+                x[3] = max(x[3], px)
+                x[4] = min(x[4], px)
+                x[6] += q
+                x[7] += px * q
+        out = []
+        pv = []
+        for k in sorted(bars):
+            x = bars[k]
+            out.append((k, x[2], x[3], x[4], x[5], x[6]))
+            pv.append(x[7])
+        return out, pv, month, fd.strftime('%Y_%m_%d')
+    return [], [], None, None
+
+
+def _av_settlements(prod, start, end):
+    """期交所每日交易行情（一般時段結算價）：{(日期, 月份): 結算價}"""
+    key = prod
+    with _AV_LOCK:
+        c = _AV['settle'].get(key)
+    if c and time.time() - c[0] < 1800 and c[2] <= start and c[3] >= end:
+        return c[1]
+    out = dict(c[1]) if c else {}
+    try:
+        r = http_requests.post('https://www.taifex.com.tw/cht/3/futDataDown',
+                               data={'down_type': '1', 'commodity_id': prod,
+                                     'queryStartDate': start.strftime('%Y/%m/%d'), 'queryEndDate': end.strftime('%Y/%m/%d')},
+                               headers=_SH_UA, timeout=25)
+        txt = r.content.decode('big5', 'ignore')
+        for line in txt.splitlines()[1:]:
+            p = [x.strip() for x in line.split(',')]
+            if len(p) < 18 or p[1] != prod or p[17] != '一般':
+                continue
+            m = p[2]
+            if len(m) != 6 or not m.isdigit():
+                continue
+            s = _av_f(p[10])
+            if s is None or s <= 0:
+                continue
+            out[(p[0].replace('/', ''), m)] = s
+    except Exception:
+        pass
+    with _AV_LOCK:
+        _AV['settle'][key] = (time.time(), out, start, end)
+    return out
+
+
+def _av_prev_settle(settle, month, day):
+    """day（日盤日期）之前最近一個交易日的結算價"""
+    ds = sorted(set(d for (d, m) in settle if m == month and d < day.strftime('%Y%m%d')))
+    if not ds:
+        return None, None
+    return settle[(ds[-1], month)], ds[-1]
+
+
+def _av_sessions_for(prod, asof):
+    """決定要分析的兩個盤：最近的夜盤與最近的日盤（以 asof 為準），以及預設顯示哪一個"""
+    nh = 17 if prod == 'NYF' else 15
+    t = asof
+    # 夜盤開始日：15:00 之後＝今天；否則往前找最近一個有夜盤的平日（週一凌晨→上週五）
+    if t.hour >= nh:
+        ns = t.date()
+    else:
+        ns = t.date() - _sh_dt.timedelta(days=1)
+    while ns.weekday() >= 5:
+        ns -= _sh_dt.timedelta(days=1)
+    # 日盤日期
+    if t.hour > 8 or (t.hour == 8 and t.minute >= 45):
+        dd = t.date()
+    else:
+        dd = t.date() - _sh_dt.timedelta(days=1)
+    while dd.weekday() >= 5:
+        dd -= _sh_dt.timedelta(days=1)
+    n_start = _sh_dt.datetime.combine(ns, _sh_dt.time(nh, 0))
+    d_start = _sh_dt.datetime.combine(dd, _sh_dt.time(8, 45))
+    default = 'N' if n_start > d_start else 'D'
+    if t < n_start and t < d_start:
+        default = 'N'
+    return {'N': (ns, n_start), 'D': (dd, d_start)}, default
+
+
+def _av_analyze(bars, pv, ref, p, asof=None):
+    """逐根計算日均線並判定姍的四種狀態"""
+    if asof is not None:
+        keep = [i for i, b in enumerate(bars) if b[0] <= asof]
+        bars = [bars[i] for i in keep]
+        pv = [pv[i] for i in keep] if pv else None
+    if not bars or ref is None:
+        return None
+    cum_v = 0.0
+    cum_pv = 0.0
+    cum_c = 0.0
+    series = []
+    for i, (t, o, h, l, c, v) in enumerate(bars):
+        cum_v += v
+        cum_pv += (pv[i] if pv else c * v)
+        cum_c += c
+        if cum_v > 0:
+            vw = cum_pv / cum_v
+        else:
+            vw = cum_c / (i + 1)
+        series.append({'t': t, 'c': c, 'h': h, 'l': l, 'a': vw, 'v': v})
+    n = len(series)
+    no_vol = cum_v <= 0
+
+    def slope(i):
+        j = max(0, i - 5)
+        if j == i:
+            return '走平', 0.0
+        d = series[i]['a'] - series[j]['a']
+        th = max(abs(series[i]['a']) * 0.00002, 10 ** (-(p + 1)))
+        return ('翻揚' if d > th else ('下彎' if d < -th else '走平')), d
+
+    regime = None
+    crosses = []
+    states = []
+    for i, s in enumerate(series):
+        a = s['a']
+        c = s['c']
+        sd, _ = slope(i)
+        if i > 0:
+            pa = series[i - 1]['a']
+            if pa >= ref and a < ref:
+                regime = 'bear'
+                crosses.append({'dir': 'down', 'i': i, 'time': s['t'].strftime('%m-%d %H:%M'), 'price': c, 'avg': a})
+            elif pa < ref and a >= ref:
+                regime = 'bull'
+                crosses.append({'dir': 'up', 'i': i, 'time': s['t'].strftime('%m-%d %H:%M'), 'price': c, 'avg': a})
+        if regime == 'bear' and c > a and sd == '翻揚' and i > crosses[-1]['i']:
+            regime = None
+            crosses.append({'dir': 'release_bear', 'i': i, 'time': s['t'].strftime('%m-%d %H:%M'), 'price': c, 'avg': a})
+        elif regime == 'bull' and c < a and sd == '下彎' and i > crosses[-1]['i']:
+            regime = None
+            crosses.append({'dir': 'release_bull', 'i': i, 'time': s['t'].strftime('%m-%d %H:%M'), 'price': c, 'avg': a})
+        if regime == 'bear':
+            st = 'bear_control'
+        elif regime == 'bull':
+            st = 'bull_control'
+        elif c >= ref and c >= a:
+            st = 'bull'
+        elif c < ref and a >= ref:
+            st = 'warn'
+        elif c < ref and a < ref:
+            st = 'bear_below'
+        else:
+            st = 'pullback'
+        states.append(st)
+    last = series[-1]
+    sd, sdiff = slope(n - 1)
+    st = states[-1]
+    hi = max(s['h'] for s in series)
+    lo = min(s['l'] for s in series)
+    hi_t = [s['t'] for s in series if s['h'] == hi][0]
+    lo_t = [s['t'] for s in series if s['l'] == lo][0]
+    real_cross = [x for x in crosses if x['dir'] in ('up', 'down')]
+    last_cross = real_cross[-1] if real_cross else None
+    after = None
+    if last_cross:
+        seg = series[last_cross['i']:]
+        if last_cross['dir'] == 'down':
+            m = min(seg, key=lambda s: s['l'])
+            after = {'kind': 'low', 'price': m['l'], 'time': m['t'].strftime('%m-%d %H:%M'),
+                     'from_cross': last_cross['price'] - m['l'], 'from_ref': ref - m['l']}
+        else:
+            m = max(seg, key=lambda s: s['h'])
+            after = {'kind': 'high', 'price': m['h'], 'time': m['t'].strftime('%m-%d %H:%M'),
+                     'from_cross': m['h'] - last_cross['price'], 'from_ref': m['h'] - ref}
+    info = {
+        'bull': ('🟢', '盤中偏多', 'bull', '價格同時在多空線與日均線之上，本盤買方的平均成本在獲利狀態。',
+                 '偏多操作：回檔到日均線附近止穩可找買點，跌破日均線先減碼。'),
+        'warn': ('🟡', '警戒', 'warn', '價格已跌到多空線之下，但日均線還在多空線之上：本盤進場的人平均還沒套牢，但已轉弱。',
+                 '不開新多單；空手等日均線是否跟著穿下去。'),
+        'bear_control': ('🔴', '主導權轉空', 'bear', '日均線已往下穿過多空線，本盤多數人成本在平盤之上，反彈容易遇到解套賣壓。',
+                         '不做多；反彈到日均線站不回，是放空點。要等價格站回日均線、且日均線翻揚，才算解除。'),
+        'bull_control': ('🟢', '主導權轉多', 'bull', '日均線已由下往上穿過多空線，本盤成本結構轉為多方。',
+                         '偏多操作：回檔到日均線附近止穩可找買點；若價格跌破日均線且日均線下彎，才算解除。'),
+        'bear_below': ('🔴', '偏空（價格與日均線都在多空線下）', 'bear', '價格與日均線都在多空線之下，本盤成本結構偏空。',
+                       '不追多；等價格站回多空線或日均線再評估，反彈到日均線仍視為壓力。'),
+        'pullback': ('🟡', '多空線之上、日均線之下', 'warn', '價格還在多空線之上，但已跌到日均線之下，短線買盤轉弱。',
+                     '不追價；等站回日均線再偏多，若再跌破多空線就轉為警戒。'),
+    }
+    emo, name, color, expl, act = info[st]
+    gap = last['a'] - ref
+    approaching = ''
+    if st in ('bull', 'warn') and 0 <= gap and sd == '下彎':
+        approaching = '日均線在多空線上方 %.1f 點且持續下彎，若續跌可能往下穿過多空線。' % gap
+    return {
+        'state': st, 'emoji': emo, 'state_name': name, 'color': color, 'explain': expl, 'action': act,
+        'approaching': approaching,
+        'price': _sh_num(last['c'], p), 'ref': _sh_num(ref, p), 'avg': _sh_num(last['a'], p + 1),
+        'avg_minus_ref': _sh_num(gap, p + 1), 'price_minus_ref': _sh_num(last['c'] - ref, p),
+        'price_minus_avg': _sh_num(last['c'] - last['a'], p + 1),
+        'avg_dir': sd, 'avg_diff5': _sh_num(sdiff, p + 1),
+        'avg_method': ('開盤以來收盤價的累計平均（此盤無成交量資料）' if no_vol else
+                       ('逐筆成交價×量的成交量加權平均（VWAP）' if pv else '1 分K 收盤價×成交量的成交量加權平均（VWAP 近似）')),
+        'last_bar': last['t'].strftime('%Y-%m-%d %H:%M'),
+        'bars': n,
+        'high': _sh_num(hi, p), 'high_time': hi_t.strftime('%m-%d %H:%M'),
+        'low': _sh_num(lo, p), 'low_time': lo_t.strftime('%m-%d %H:%M'),
+        'crosses': [{k: (_sh_num(v, p + 1) if k == 'avg' else (_sh_num(v, p) if k == 'price' else v)) for k, v in x.items() if k != 'i'} for x in crosses],
+        'last_cross': ({k: v for k, v in last_cross.items() if k != 'i'} if last_cross else None),
+        'after_cross': after,
+        'chart': [{'t': s['t'].strftime('%H:%M'), 'c': _sh_num(s['c'], p), 'a': _sh_num(s['a'], p + 1)} for s in series],
+    }
+
+
+def _av_build(prod, asof_s, session_req):
+    p = 2 if prod == 'NYF' else 0
+    now = _sh_now()
+    asof = now
+    if asof_s:
+        if ' ' in asof_s:
+            asof = _sh_dt.datetime.strptime(asof_s, '%Y-%m-%d %H:%M')
+        elif session_req == 'N':
+            # 只給日期＋夜盤：視為「交易日」當天清晨結束的夜盤（例：2026-12-22＝12/21 15:00 開始的夜盤）
+            asof = _sh_dt.datetime.strptime(asof_s + ' 05:00', '%Y-%m-%d %H:%M')
+        elif session_req == 'D':
+            asof = _sh_dt.datetime.strptime(asof_s + ' 13:45', '%Y-%m-%d %H:%M')
+        else:
+            asof = _sh_dt.datetime.strptime(asof_s + ' 23:59', '%Y-%m-%d %H:%M')
+    sess, default = _av_sessions_for(prod, asof)
+    # mis 目前提供的盤
+    with _SH_HIST_LOCK:
+        hist = _SH_HIST['data'].get(prod) or []
+        cm_hist = hist[-1]['month'] if hist else None
+    months = []
+    for m in (cm_hist, _av_front_month(asof.date())):
+        if m and m not in months:
+            months.append(m)
+    mis = {}
+    for kind, suf in (('N', 'M'), ('D', 'F')):
+        for m in months:
+            d = _av_mis_fetch('%s%s-%s' % (_SH_MIS_PREFIX[prod], _sh_month_code(m), suf))
+            if d and (d.get('Ticks') or []):
+                bars, q = _av_mis_bars(d)
+                if bars:
+                    mis[kind] = {'bars': bars, 'q': q, 'month': m}
+                    break
+    st_start = min(sess['N'][0], sess['D'][0]) - _sh_dt.timedelta(days=12)
+    settle = None
+    out_sessions = {}
+    for kind in ('N', 'D'):
+        sd, st = sess[kind]
+        end = _sh_night_end(st) if kind == 'N' else st.replace(hour=13, minute=45)
+        label = ('夜盤 %s 15:00～%s 05:00' % (sd.strftime('%m/%d'), (sd + _sh_dt.timedelta(days=1)).strftime('%m/%d'))) if kind == 'N' else ('日盤 %s 08:45～13:45' % sd.strftime('%m/%d'))
+        if kind == 'N' and prod == 'NYF':
+            label = label.replace('15:00', '17:00')
+        info = {'kind': kind, 'label': label, 'start': st.strftime('%Y-%m-%d %H:%M')}
+        bars = pv = None
+        ref = None
+        ref_src = ''
+        month = None
+        src = ''
+        mb = mis.get(kind)
+        if mb and mb['bars'][0][0].date() == sd:
+            bars = mb['bars']
+            month = mb['month']
+            ref = _av_f((mb['q'] or {}).get('CRefPrice'))
+            ref_src = '期交所即時報價參考價（CRefPrice，與看盤軟體平盤相同）'
+            src = '期交所 mis 即時 1 分K'
+            info['quote_high'] = _av_f(mb['q'].get('CHighPrice'))
+            info['quote_low'] = _av_f(mb['q'].get('CLowPrice'))
+            info['quote_last'] = _av_f(mb['q'].get('CLastPrice'))
+        if bars is None:
+            if st > now:
+                info['error'] = '尚未開盤'
+                out_sessions[kind] = info
+                continue
+            tb, tpv, month, fd = _av_tick_bars(prod, kind, sd)
+            if not tb:
+                info['error'] = '找不到這一盤的逐筆資料（期交所逐筆檔可能尚未公布）'
+                out_sessions[kind] = info
+                continue
+            bars, pv = tb, tpv
+            src = '期交所逐筆檔 Daily_%s' % fd
+        if ref is None or ref <= 0:
+            if settle is None:
+                settle = _av_settlements(prod, st_start, max(now.date(), asof.date()))
+            if kind == 'N':
+                ref = settle.get((sd.strftime('%Y%m%d'), month))
+                ref_src = '夜盤參考價＝%s 日盤結算價（期交所每日行情）' % sd.strftime('%m/%d')
+            else:
+                ref, pd_ = _av_prev_settle(settle, month, sd)
+                ref_src = '日盤參考價＝前一交易日（%s）結算價（期交所每日行情）' % (pd_[4:6] + '/' + pd_[6:8] if pd_ else '—')
+        if ref is None or ref <= 0:
+            info['error'] = '查不到這一盤的參考價（多空線）'
+            out_sessions[kind] = info
+            continue
+        cut = asof if (asof_s and asof < end) else None
+        res = _av_analyze(bars, pv, ref, p, asof=cut)
+        if not res:
+            info['error'] = '這一盤在指定時間前沒有成交資料'
+            out_sessions[kind] = info
+            continue
+        info.update(res)
+        info.update({'ref_source': ref_src, 'source': src, 'contract': month, 'closed': now >= end,
+                     'cut_at': cut.strftime('%Y-%m-%d %H:%M') if cut else None})
+        out_sessions[kind] = info
+    pick = session_req if session_req in ('N', 'D') else default
+    if out_sessions.get(pick, {}).get('error') and not session_req:
+        other = 'D' if pick == 'N' else 'N'
+        if not out_sessions.get(other, {}).get('error'):
+            pick = other
+    return {
+        'ok': True, 'state': 'ready', 'version': 'v7.27', 'symbol': prod, 'name': _SH_FUT.get(prod, prod),
+        'decimals': p, 'asof': asof_s or None, 'default_session': pick,
+        'sessions': out_sessions,
+        'generated_at': now.strftime('%Y-%m-%d %H:%M:%S'),
+        'rule': '多空線＝該盤參考價（平盤）；日均線＝開盤以來成交量加權平均價。🟢 價在兩線之上＝盤中偏多，回檔日均線找買點；🟡 價跌破多空線、日均線仍在其上＝警戒，不開新多；🔴 日均線下穿多空線＝主導權轉空，反彈到日均線站不回是空點，價格站回日均線且日均線翻揚才解除；🟢 日均線由下往上穿過多空線＝主導權轉多。',
+    }
+
+
+def _av_job(key, prod, asof_s, session_req):
+    try:
+        res = _av_build(prod, asof_s, session_req)
+        with _AV_LOCK:
+            _AV['results'][key] = (time.time(), res)
+            _AV['jobs'][key] = {'state': 'done'}
+    except Exception as ex:
+        with _AV_LOCK:
+            _AV['jobs'][key] = {'state': 'error', 'error': str(ex), 't': time.time()}
+
+
+@app.route('/api/futures-avgline', methods=['GET'])
+def api_futures_avgline():
+    """v7.27 唯讀 GET /api/futures-avgline：姍姊「日均線 vs 多空線」。?symbol=MTX|TMF|NYF；?session=night|day；?asof=YYYY-MM-DD HH:MM；?refresh=1"""
+    prod = _sh_norm_symbol(request.args.get('symbol', 'MTX'))
+    if prod not in _SH_FUT:
+        prod = 'MTX'
+    asof_s = (request.args.get('asof') or '').strip().replace('T', ' ')
+    if asof_s:
+        try:
+            if ' ' in asof_s:
+                _sh_dt.datetime.strptime(asof_s, '%Y-%m-%d %H:%M')
+            else:
+                _sh_dt.datetime.strptime(asof_s, '%Y-%m-%d')
+        except Exception:
+            return jsonify({'ok': False, 'state': 'error', 'error': 'asof 格式須為 YYYY-MM-DD 或 YYYY-MM-DD HH:MM'}), 400
+    sreq = (request.args.get('session') or '').strip().lower()
+    sreq = {'night': 'N', 'day': 'D', 'n': 'N', 'd': 'D'}.get(sreq, '')
+    refresh = request.args.get('refresh', '').strip() in ('1', 'true', 'yes')
+    key = '%s|%s|%s' % (prod, asof_s, sreq)
+    with _AV_LOCK:
+        c = _AV['results'].get(key)
+        job = _AV['jobs'].get(key)
+    if c and not refresh:
+        age = time.time() - c[0]
+        ttl = _AV_TTL_DONE if asof_s else _AV_TTL_LIVE
+        if age < ttl:
+            out = dict(c[1])
+            out['cached'] = True
+            return jsonify(_clean_json(out))
+    running = bool(job and job.get('state') == 'running')
+    if job and job.get('state') == 'error' and time.time() - job.get('t', 0) < 20 and not refresh:
+        return jsonify({'ok': False, 'state': 'error', 'symbol': prod, 'error': '日均線計算失敗：' + job.get('error', '')})
+    if not running:
+        with _AV_LOCK:
+            _AV['jobs'][key] = {'state': 'running', 't0': time.time()}
+        _sh_threading.Thread(target=_av_job, args=(key, prod, asof_s, sreq), daemon=True).start()
+    if c:
+        out = dict(c[1])
+        out['cached'] = True
+        out['updating'] = True
+        return jsonify(_clean_json(out))
+    with _AV_LOCK:
+        t0 = (_AV['jobs'].get(key) or {}).get('t0') or time.time()
+    return jsonify({'ok': True, 'state': 'running', 'symbol': prod, 'stage': '讀取期交所 1 分K／逐筆資料…', 'elapsed': int(time.time() - t0)})
 
 
 if __name__ == '__main__':

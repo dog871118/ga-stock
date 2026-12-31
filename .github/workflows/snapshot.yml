@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build-snapshots:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - name: 取得程式碼
         uses: actions/checkout@v4

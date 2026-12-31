@@ -61,9 +61,9 @@ def main():
         ('rebound-radar', '/api/rebound-radar', 600),
         ('ignition-radar', '/api/ignition-radar', 600),
         ('double-bottom', '/api/double-bottom', 600),
-        ('futures-light-MTX', '/api/futures-light?symbol=MTX', 180),
-        ('futures-light-TMF', '/api/futures-light?symbol=TMF', 180),
-        ('futures-light-NYF', '/api/futures-light?symbol=NYF', 180),
+        ('futures-light-MTX', '/api/futures-light?symbol=MTX', 480),
+        ('futures-light-TMF', '/api/futures-light?symbol=TMF', 480),
+        ('futures-light-NYF', '/api/futures-light?symbol=NYF', 300),
     ]
     if args.only:
         allow = {x.strip() for x in args.only.split(',') if x.strip()}

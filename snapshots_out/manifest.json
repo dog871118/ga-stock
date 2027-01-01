@@ -1,0 +1,58 @@
+{
+  "version": "v7.28",
+  "generated_at_ts": 1798831425.2651787,
+  "generated_at_tw": "2027-01-02 03:23",
+  "hhmm": "03:23",
+  "ok_count": 6,
+  "total_jobs": 9,
+  "files": {
+    "market-calc": {
+      "file": "market-calc.json",
+      "generated_at_ts": 1798829906.3976068,
+      "generated_at_tw": "2027-01-02 02:58",
+      "hhmm": "02:58",
+      "elapsed_sec": 1.52,
+      "size_kb": 2.4
+    },
+    "market-buy-table": {
+      "file": "market-buy-table.json",
+      "generated_at_ts": 1798829962.450086,
+      "generated_at_tw": "2027-01-02 02:59",
+      "hhmm": "02:59",
+      "elapsed_sec": 56.05,
+      "size_kb": 213.0
+    },
+    "rs-radar": {
+      "file": "rs-radar.json",
+      "generated_at_ts": 1798830038.5603814,
+      "generated_at_tw": "2027-01-02 03:00",
+      "hhmm": "03:00",
+      "elapsed_sec": 76.1,
+      "size_kb": 655.3
+    },
+    "rebound-radar": {
+      "file": "rebound-radar.json",
+      "generated_at_ts": 1798830076.6659138,
+      "generated_at_tw": "2027-01-02 03:01",
+      "hhmm": "03:01",
+      "elapsed_sec": 38.08,
+      "size_kb": 236.5
+    },
+    "ignition-radar": {
+      "file": "ignition-radar.json",
+      "generated_at_ts": 1798830134.7119648,
+      "generated_at_tw": "2027-01-02 03:02",
+      "hhmm": "03:02",
+      "elapsed_sec": 58.04,
+      "size_kb": 95.9
+    },
+    "double-bottom": {
+      "file": "double-bottom.json",
+      "generated_at_ts": 1798830164.739493,
+      "generated_at_tw": "2027-01-02 03:02",
+      "hhmm": "03:02",
+      "elapsed_sec": 30.02,
+      "size_kb": 160.2
+    }
+  }
+}

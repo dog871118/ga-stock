@@ -1,3 +1,22 @@
+# v7.34 追加：新增獨立「🔋 底量超頂量」觀察分頁（觀察名單，不是買訊）；支撐壓力地圖另列未回補轉倉價差的近月連續大波段黃金切割（僅參考，不改計分）。
+# v7.34（支撐壓力匯聚引擎＋方向判斷＋天地單劇本）：
+#   (A) 後端 /api/futures-light 新增 sr_zones 欄位：整合當盤江波圖、多週期江波圖（5日／10日／近月，ref＝區間前一日收盤）、
+#       前盤／前日高低點、三尺度黃金切割（15分短波段／60分中波段／近月20～30日大波段，含 0.382/0.5/0.618 與 1.0/1.382 延伸）、
+#       15分／60分前波轉折高低點、60/30/15/5分 22T 布林、60分 240T/120T 與 5分 240T、日均線／多空線、百點整數關卡（低權重）；
+#       上下方分開聚類並採同系統遞減計權＋跨系統匯聚加分，輸出前 3 大壓力區與前 3 大支撐區。
+#   (B) 方向判斷與「今日天地單劇本」：結合 60分 240T、日均線 vs 多空線、15分中軌位置、價位區間位置、上軌下壓／下軌撐起、
+#       趨勢盤／盤整盤判定，輸出偏多／偏空／盤整區間、主劇本與次劇本（含預掛對向匯聚區停利「空氣單」）、不做條件（兩關中間不做、一天一單、連假前收盤前平倉）。
+#   (C) 前端「布林期貨多空燈」分頁最上方升級為「🎯 今日天地單劇本」＋「🗺️ 支撐壓力地圖（垂直價位梯，各區可展開看組成線條）」，
+#       並保留江波圖關卡與日均線區塊；PDF 單頁報告同步納入劇本與價位梯。v7.34 已完整包含 v7.30～v7.33。
+# v7.33（邏輯健檢＋族群代表股精選＋統一大盤燈號倉位）：
+#   (A1) 統一大盤燈號與建議倉位規則：前端新增 unifiedMktLight(M)，後端新增 _unified_market_light(ix_act, dc20_state, ema20, ema60)；
+#        寶塔買進／持有＋波段偏多 → 🟢 60%～80%；寶塔買進／持有＋波段偏空／非偏多 → 🟡 30%～50%（偏向下緣）；寶塔空手 → 🟡 15%～30%；寶塔賣出 → 🟠 10%～20%。
+#        同步修正「今日決策」第 1 關 decLight()、第 3 關 decItem()（修復大盤偏弱時誤把過熱／等回踩標為「買」的錯誤）、renderDecide() 橫幅文案、.dec-light.w 樣式、「精選3+5」大盤濾網與 r.slot、以及 RS 雷達 posBadge。
+#   (A2) 族群排行樣本門檻與官方產業合併：主流／弱勢判定須 n ≥ 3；n < 3 照常列出（不刪股票），改標「樣本不足」並做小樣本分數收斂，排在有效族群之後且不進今日決策主流／放空池；
+#        官方產業名稱保守合併至既有自選族群（資訊服務業→資訊服務股、生技醫療業→生技股）。
+#   (B)  「二、族群排行」每個族群下方直接列出代表個股（主流／偏多列最強 1～3 檔多方、弱勢列最弱 1～3 檔、中性列最強 1～2 檔觀察），含收盤、漲跌%、RS20、距MA20%、寶塔狀態、標籤與進場／目標／停損；
+#        「三、精選表」改為依「二、族群排行」順序分組排列（樣本不足／未分類置於文末「單兵／其他」），不刪除任何一檔；「今日決策」第 2 關每個主流族群下方同步顯示第 1 強代表股。
+#   (C)  修正「精選3+5」殘留之舊版 5 筆名額／寧缺勿濫文案與 RS 雷達舊版規則文案；v7.33 已完整包含 v7.30 PDF 按鈕、v7.31 日均線實務說明、v7.32 今日操作結論與江波圖。
 # v7.32 追加（12/31 夜盤規則，已核准）：今日操作結論加入壓力區試單空／支撐區試單多與布林進出場規則：
 #   燈號 🔴 波段多頭時，不再因為燈號而禁止放空；壓力區試單空可用小倉（約 1/3 倉）逆著燈號做，方向一致才用正常倉位。做多在支撐區對稱。
 #   (R6) 壓力區試單空：區間＝min(15分 22T 上軌, 江波圖 +0.5D) ～ 江波圖 +1D（現價仍在 +1D 之下）；(R10) 先掛單在壓力區等，不等跌破才追。
@@ -2566,6 +2585,27 @@ html, body { background: var(--bg); color: var(--text); font-size: 16px; line-he
 .dec-light.g { background: #0f3a22; border: 2px solid #4ade80; color: #d9ffe6; }
 .dec-light.r { background: #451717; border: 2px solid #ff8585; color: #ffe1df; }
 .dec-light.y { background: #3f3208; border: 2px solid #ffd60a; color: #fff4c2; }
+.dec-light.w { background: #3b2308; border: 2px solid #ff9f0a; color: #ffe8c2; }
+.dec-stop.y { background: #3f3208; border-color: #ffd60a; color: #fff4c2; }
+.pk-rep-row td { background: #0d1c30 !important; padding: 6px 8px 9px !important; border-top: none !important; }
+.pk-rep-det summary { cursor: pointer; font-size: 12.5px; font-weight: 700; color: #8ec5ff; list-style: none; padding: 2px 0; }
+.pk-rep-det summary::-webkit-details-marker { display: none; }
+.pk-rep-det summary::before { content: "▸ "; color: #ffd60a; }
+.pk-rep-det[open] summary::before { content: "▾ "; color: #ffd60a; }
+.pk-rep-list { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
+.pk-rep-item { background: #132742; border: 1px solid #23456e; border-radius: 8px; padding: 6px 9px; font-size: 12.5px; line-height: 1.55; color: #dce8f5; }
+.pk-rep-item.short { border-color: #2c5f43; background: #10261e; }
+.pk-rep-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pk-rep-id { color: #7cc4ff; font-weight: 800; }
+.pk-rep-nm { font-weight: 800; color: #fff; }
+.pk-rep-tag { display: inline-block; padding: 0 5px; border-radius: 4px; font-size: 11px; font-weight: 700; background: #1f3b5c; color: #ffd60a; }
+.pk-rep-tag.hot { background: #4a2c0a; color: #ffb340; }
+.pk-rep-tag.reb { background: #1d3a4f; color: #7dd3fc; }
+.pk-rep-act { color: #b7cde3; font-size: 12px; margin-top: 2px; }
+.pk-rep-act b { color: #ffd60a; }
+.pk-grp-hdr td { background: #17304f !important; color: #ffd60a; font-weight: 800; font-size: 13px; padding: 7px 8px !important; border-top: 2px solid #2b5485 !important; }
+.dec-rep-line { margin-top: 5px; padding: 5px 8px; border-radius: 8px; background: #132742; border: 1px solid #23456e; font-size: 12.5px; color: #dce8f5; line-height: 1.5; }
+.dec-rep-line b { color: #ffd60a; }
 .dec-light small { display: block; font-size: 14px; font-weight: 600; margin-top: 3px; }
 .dec-line { font-size: 14.5px; line-height: 1.7; margin-top: 8px; color: var(--text); }
 .dec-line b { color: var(--yellow); }
@@ -2826,6 +2866,59 @@ button.rs-heat-pill.short.active{background:rgba(48,209,88,.38);color:#fff;borde
 .fl-sym-bar{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px} @media(max-width:520px){.fl-head>.x-title{flex:1 0 100%}.fl-head>.scan-btn:first-of-type{margin-left:auto}}
 .fl-sym-btn{background:#132032;color:#b8d0e8;border:1px solid #27405c;border-radius:8px;padding:6px 12px;font-size:12.5px;cursor:pointer}
 .fl-sym-btn.on{background:#1d4ed8;color:#fff;border-color:#60a5fa;font-weight:700}
+.bv-note{padding:10px 12px;margin:8px 0;border:1px solid #854d0e;background:#241e10;border-radius:10px;color:#e2e8f0;font-size:12.5px;line-height:1.6}
+.bv-filters{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.bv-filters .bv-on{background:#1d4ed8;color:#fff;border-color:#60a5fa}
+.bv-table{min-width:0;width:100%}
+.main:has(.bv-root){max-width:1120px}
+.main:has(.bv-root) .x-note,.bv-note,.bv-filters{margin-left:10px;margin-right:10px}
+.pk-t.bv-table td:nth-child(3)::after{content:none;display:none}
+.bv-table th{white-space:normal}
+.bv-filters select{max-width:100%}
+@media(max-width:760px){
+.bv-table{min-width:0;width:100%;display:block}
+.bv-table thead{display:none}
+.bv-table tbody{display:block}
+.bv-table tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border:1px solid #243b55;border-radius:10px;margin:8px 0;padding:5px;background:#0f1c2d}
+.bv-table td{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:3px;text-align:right;padding:6px;border:0;font-size:12px;min-width:0;overflow-wrap:anywhere}
+.bv-table td:before{content:attr(data-label);color:#94a3b8;text-align:left;font-weight:400;margin-right:4px}
+.bv-table td small{display:block;width:100%}
+.bv-table td:nth-child(3){grid-column:1/-1}
+}
+
+.sr-tags{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.sr-tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;background:#1e293b;color:#e2e8f0;border:1px solid #334155}
+.sr-tag.bull{background:#3b1319;color:#fca5a5;border-color:#ef4444}
+.sr-tag.bear{background:#0f2b1c;color:#86efac;border-color:#22c55e}
+.sr-tag.range{background:#2d2510;color:#fde047;border-color:#eab308}
+.sr-tag.trend{background:#1e293b;color:#93c5fd;border-color:#3b82f6}
+.sr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;margin-top:8px}
+.sr-card{background:#0c1624;border:1px solid #243b55;border-radius:10px;padding:10px 12px}
+.sr-card.main{border-color:#38bdf8;background:#0c1c2e}
+.sr-card-h{font-size:12.5px;font-weight:800;color:#7dd3fc;margin-bottom:4px}
+.sr-card-b{font-size:13px;color:#e2e8f0;line-height:1.55}
+.sr-notrade{margin-top:8px;padding:8px 10px;background:#131c2b;border:1px dashed #334155;border-radius:8px;font-size:12px;color:#cbd5e1;line-height:1.5}
+.sr-ladder{background:#0b1522;border:1px solid #21344a;border-radius:12px;padding:10px 12px;margin:10px 0}
+.sr-ladder-h{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.sr-zone{border:1px solid #1e3148;border-radius:8px;margin:5px 0;background:#0f1c2d;overflow:hidden}
+.sr-zone.res{border-left:4px solid #ef4444}
+.sr-zone.sup{border-left:4px solid #22c55e}
+.sr-zone>summary{list-style:none;cursor:pointer;padding:8px 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:#f1f5f9}
+.sr-zone>summary::-webkit-details-marker{display:none}
+.sr-ztag{font-size:11px;font-weight:800;padding:2px 6px;border-radius:5px;min-width:30px;text-align:center}
+.sr-ztag.res{background:#45151b;color:#fca5a5}
+.sr-ztag.sup{background:#103521;color:#86efac}
+.sr-zrange{font-weight:800;font-variant-numeric:tabular-nums;min-width:128px}
+.sr-zdist{font-size:11.5px;color:#94a3b8;min-width:56px;font-variant-numeric:tabular-nums}
+.sr-bar{flex:1;min-width:70px;height:8px;background:#17263a;border-radius:999px;overflow:hidden}
+.sr-bar-fill{height:100%;border-radius:999px}
+.sr-bar-fill.res{background:linear-gradient(90deg,#f97316,#ef4444)}
+.sr-bar-fill.sup{background:linear-gradient(90deg,#10b981,#22c55e)}
+.sr-zscore{font-size:12px;font-weight:700;color:#e2e8f0;min-width:86px;text-align:right;font-variant-numeric:tabular-nums}
+.sr-zlines{padding:6px 12px 9px 14px;border-top:1px solid #1a2d44;background:#0a1320;font-size:12px;color:#cbd5e1;display:flex;flex-wrap:wrap;gap:6px}
+.sr-chip{background:#132338;border:1px solid #243c5a;border-radius:6px;padding:2px 7px;font-variant-numeric:tabular-nums}
+.sr-now{margin:7px 0;padding:8px 12px;border-radius:8px;background:linear-gradient(90deg,#172554,#0f2942);border:1px solid #38bdf8;color:#f8fafc;font-size:13px;font-weight:800;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
+@media(max-width:520px){.sr-zrange{min-width:105px;font-size:12.5px}.sr-zscore{min-width:68px;font-size:11.5px}}
 /* v7.24：🔄 空頭跌深反彈・前主流回歸通道 */
 .reb-banner{margin:8px 0 10px;padding:12px 14px;border-radius:12px;border:1px solid #24507e;background:#0e1c30;color:#dbe7f3;}
 .reb-banner.on{border-color:#22c55e;background:linear-gradient(135deg,#0d261c,#0e1c30);}
@@ -2860,7 +2953,7 @@ button.rs-heat-pill.short.active{background:rgba(48,209,88,.38);color:#fff;borde
 
 <div class="hdr">
   <div class="hdr-top">
-    <div class="logo">天天STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.32</span></div>
+    <div class="logo">天天STOCK <span style="font-size:10px;color:#7aa8d0;font-weight:400">v7.34</span></div>
     <div class="hdr-btns" id="trackBtns">
       <button class="hbtn" onclick="toggleSigHelp()">❔ 說明</button>
       <button class="hbtn" id="btnLoad" onclick="loadCloud()">⬇ 載雲端</button>
@@ -6630,9 +6723,9 @@ function rptTmr(){
 
 // ════════ v7.8：今日漲幅／跌幅前50 ＋ 精選 3+5（多空都列）════════
 let xtab=null;  // null＝自選群組；'up'／'down'／'picks'＝v7.8 新分頁
-const XTABS=[['buytable','✅ 全市場買訊總表'],['rs','🎯 RS主流多空雷達'],['ignition','🔥 族群同步點火'],['rebound','🔄 跌深反彈候選'],['futlight','🚦 布林期貨多空燈'],['shan','📐 22T 布林'],['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5'],['dbl','🦶 雙腳候選清單'],['si','🧩 軟體-系統整合'],['nc','📡 電子中游-網通']];  // v7.26：新增全市場買訊總表為首要分頁
+const XTABS=[['buytable','✅ 全市場買訊總表'],['rs','🎯 RS主流多空雷達'],['ignition','🔥 族群同步點火'],['rebound','🔄 跌深反彈候選'],['bottomvol','🔋 底量超頂量'],['futlight','🚦 布林期貨多空燈'],['shan','📐 22T 布林'],['up','📈 漲幅前50'],['down','📉 跌幅前50'],['picks','🎯 精選3+5'],['dbl','🦶 雙腳候選清單'],['si','🧩 軟體-系統整合'],['nc','📡 電子中游-網通']];  // v7.26：新增全市場買訊總表為首要分頁
 function xsw(t){ xtab=t; renderTabs(); renderX(); window.scrollTo(0,0); }
-function renderX(){ if(xtab==='buytable') renderBuyTable(); else if(xtab==='rs') renderRsRadar(); else if(xtab==='ignition') renderIgnitionRadar(); else if(xtab==='rebound') renderReboundRadar(); else if(xtab==='futlight') renderFuturesLight(); else if(xtab==='picks') renderPicks(); else if(xtab==='dbl') renderDbl(); else if(xtab==='shan') renderShan(); else if(THLIST[xtab]) renderThemeList(xtab); else renderMovers(xtab); }  // v7.26
+function renderX(){ if(xtab==='buytable') renderBuyTable(); else if(xtab==='rs') renderRsRadar(); else if(xtab==='ignition') renderIgnitionRadar(); else if(xtab==='rebound') renderReboundRadar(); else if(xtab==='bottomvol') renderBottomVolume(); else if(xtab==='futlight') renderFuturesLight(); else if(xtab==='picks') renderPicks(); else if(xtab==='dbl') renderDbl(); else if(xtab==='shan') renderShan(); else if(THLIST[xtab]) renderThemeList(xtab); else renderMovers(xtab); }  // v7.26
 
 // ── 漲跌幅前50 ──
 const MOV={up:null,down:null}, MOVLOAD={up:false,down:false}, MOVCARD={};
@@ -6778,10 +6871,33 @@ function thGoto(id){ const el=document.getElementById('thc-'+id); if(el) el.scro
 
 // ── 精選 3+5：規則（2026-12-15 使用者定案；數字皆系統自算）──
 const PK={SHORT_TGT:0.10,SWING_TGT:0.20,MIN_RR:2,MAX_STOP:0.12,MIN_STOP_S:0.03,MIN_STOP_W:0.03,
-  RISK:0.02,CAP_S:1.0,CAP_W:0.5,MAX_POS:5,MAX_RISK:0.10,ENTRY_MAX:0.08,WATCH_MAX:0.25,MIN_GROUP:4,
+  RISK:0.02,CAP_S:1.0,CAP_W:0.5,MAX_POS:5,MAX_RISK:0.10,ENTRY_MAX:0.08,WATCH_MAX:0.25,MIN_GROUP:3,
   BRK_B20:10,BRK_DAYS:2,EXT_B20:15,EXT_DAYS:3,FIVE_MAX:40};
 // 這些分頁是「混合清單」不是族群 → 裡面的股票改用官方產業別分組
 const PK_MIXED=['媽媽的股票','Attica的股票','我的股票','股票期貨股','長線追蹤股'];
+// v7.33：官方產業別與既有自選族群保守合併對照（僅在目標自選族群存在時生效）
+const PK_GRP_MERGE={'資訊服務業':'資訊服務股','生技醫療業':'生技股'};
+function pkMergeGroupName(rawGrp, customNames){
+  const mapped=PK_GRP_MERGE[rawGrp];
+  return (mapped && customNames && customNames.has(mapped)) ? mapped : rawGrp;
+}
+// v7.33：全站前端統一大盤燈號與建議總倉位規則（與後端 /api/all-buy-signals 四級分級一致）
+function unifiedMktLight(M){
+  const m=M||{}, sig=m['收盤價訊號']||{};
+  const dA=sig['日線']||'', wd=m['波段方向']||'';
+  if(dA==='買進'||dA==='持有'){
+    if(wd==='偏多') return {k:'g',dot:'🟢',t:'寶塔'+dA+'・波段偏多｜建議總倉位 60%～80%',pos:'60%～80%',fac:1.0,tier:'bull',stopMsg:''};
+    const wLab=wd||'非偏多';
+    return {k:'y',dot:'🟡',t:'寶塔'+dA+'・波段'+wLab+'｜建議總倉位 30%～50%（偏向下緣）',pos:'30%～50%',fac:0.5,tier:'mid',
+      stopMsg:'大盤寶塔'+dA+'但波段'+wLab+'：建議總倉位 30%～50%（偏向下緣），精選主流不追高'};
+  }
+  if(dA==='賣出') return {k:'w',dot:'🟠',t:'大盤偏弱：小倉（寶塔賣出・建議總倉位 10%～20%）',pos:'10%～20%',fac:0.2,tier:'bear',
+    stopMsg:'大盤偏弱（寶塔賣出）：以防守為主，僅小倉試單（總倉位 10%～20%）'};
+  if(dA==='空手') return {k:'w',dot:'🟡',t:'大盤偏弱：小倉（寶塔空手・建議總倉位 15%～30%）',pos:'15%～30%',fac:0.3,tier:'weak',
+    stopMsg:'大盤偏弱（寶塔空手）：控制小倉（總倉位 15%～30%），等站穩再放大'};
+  return {k:'w',dot:'⬜',t:'大盤訊號載入中・建議小倉 15%～20%',pos:'15%～20%',fac:0.2,tier:'unknown',
+    stopMsg:'大盤訊號載入中：先以小倉 15%～20% 觀察'};
+}
 let PKRES=null, PKBUSY=false, PKMSG='';
 const PKFIVE={};
 function pkPct(a,b){ return b?(a-b)/b*100:0; }
@@ -6806,7 +6922,7 @@ function pkFeat(s){
   const d=s.daily||{}, w=s.weekly||{};
   return {s:s,id:s.id,name:s.name||'',price:p,prev:pp,chg:pkPct(p,pp),up2:(p>pp&&pp>p2),
     vr:s.vol_ratio||0,bbp:s.bb_pct||0,bb_up:s.bb_up,d:d.action||'空手',dd:d.days||0,w:w.action||'空手',
-    ma10:s.ma10,ma20:s.ma20,ma60:s.ma60d,m20up:s.ma20_dir==='up',m60up:s.ma60d_dir==='up',
+    ma10:s.ma10,ma20:s.ma20,ma60:s.ma60d,m10up:s.ma10_dir==='up',m20up:s.ma20_dir==='up',m60up:s.ma60d_dir==='up',rs60:(typeof s.rs60==='number'?s.rs60:null),
     b10:pkPct(p,s.ma10),b20:pkPct(p,s.ma20),
     rs20:pkPct(p,s.ma20)-pkPct(ix,M.MA20||ix),nh:!!s.new_high_10,nl:!!s.new_low_10,
     pos:'',wave_hi:null,wave_lo:null,wkenv:'',f_stop:null,f_basis:'',sup:[],res:[]};
@@ -6857,12 +6973,29 @@ function pkGroupStat(rows){
     wbull:r(x=>x.w==='買進'||x.w==='持有'),volup:r(x=>x.vr>=1.5&&x.chg>0),hl:r(x=>x.nh)-r(x=>x.nl),rs20:med(rows.map(x=>x.rs20))};
 }
 function pkScoreGroups(G){
-  const keys=Object.keys(G).sort((a,b)=>G[a].rs20-G[b].rs20);
-  keys.forEach((k,i)=>{ G[k].rs20_pr=keys.length>1?i/(keys.length-1)*100:50; });
-  keys.forEach(k=>{ const g=G[k];
-    g.score=Math.round((0.20*g.above60+0.15*g.m60up+0.20*g.rs20_pr+0.15*g.dbull+0.15*g.wbull+0.10*Math.min(g.volup*2,100)+0.05*Math.max(Math.min(g.hl+50,100),0))*10)/10;
-    g.tag=(g.score>=60&&g.above60>=50&&g.rs20>0)?'主流':(g.score<=35&&g.above60<=30)?'弱勢':'中性'; });
-  return keys.map(k=>[k,G[k]]).sort((a,b)=>b[1].score-a[1].score);
+  // v7.33：有效族群（n >= 3）獨立計算 RS20 百分位；n < 3 照常保留但標「樣本不足」且分數向中性 50 收斂，排在有效族群之後
+  const allKeys=Object.keys(G);
+  const validKeys=allKeys.filter(k=>G[k].n>=PK.MIN_GROUP).sort((a,b)=>G[a].rs20-G[b].rs20);
+  validKeys.forEach((k,i)=>{ G[k].rs20_pr=validKeys.length>1?i/(validKeys.length-1)*100:50; });
+  allKeys.forEach(k=>{
+    const g=G[k];
+    if(g.n<PK.MIN_GROUP) g.rs20_pr=50;
+    const raw=0.20*g.above60+0.15*g.m60up+0.20*g.rs20_pr+0.15*g.dbull+0.15*g.wbull+0.10*Math.min(g.volup*2,100)+0.05*Math.max(Math.min(g.hl+50,100),0);
+    if(g.n<PK.MIN_GROUP){
+      g.raw_score=Math.round(raw*10)/10;
+      g.score=Math.round(((raw*g.n + 50*2)/(g.n+2))*10)/10;
+      g.tag='樣本不足';
+    } else {
+      g.raw_score=Math.round(raw*10)/10;
+      g.score=g.raw_score;
+      g.tag=(g.score>=60&&g.above60>=50&&g.rs20>0)?'主流':(g.score<=35&&g.above60<=30)?'弱勢':'中性';
+    }
+  });
+  return allKeys.map(k=>[k,G[k]]).sort((a,b)=>{
+    const va=a[1].n>=PK.MIN_GROUP?1:0, vb=b[1].n>=PK.MIN_GROUP?1:0;
+    if(va!==vb) return vb-va;
+    return b[1].score-a[1].score;
+  });
 }
 function pkRegime(){
   const M=MKT||{}, wave=M['波段方向']||'', warns=M['警示']||[];
@@ -6939,11 +7072,13 @@ function pkPlan(side,style,x,ents){
   return last;
 }
 // 預篩（只用批次資料），找出要抓五段式的候選
-function pkPre(xs,gscore,main){
+function pkPre(xs,gscore,main,weakGrps){
   // v7.26：全面減法——只留「寶塔買進/持有＋站上10MA」，主流/週線/月季線/口訣/乖離/%B 全部改為標籤
+  // v7.33：只有正式「弱勢」族群（n>=3）才列入空方放空池，樣本不足不觸發放空
   const C={ls:[],lw:[],ss:[],sw:[],watch:[]};
+  const weakSet=new Set(weakGrps||[]);
   xs.forEach(x=>{
-    const rh=pkRhyme(x), inMain=main.includes(x.grp), weak=(gscore[x.grp]!=null&&gscore[x.grp]<=35);
+    const rh=pkRhyme(x), inMain=main.includes(x.grp), weak=weakSet.has(x.grp);
     const coreLong=(x.d==='買進'||x.d==='持有') && (!x.ma10 || x.price>=x.ma10);
     x.v726_tags=[];
     if(inMain) x.v726_tags.push('主流'); else x.v726_tags.push('單兵');
@@ -6986,16 +7121,25 @@ async function pkFetchFive(ids){
 let PKX={};
 // 名額：同時最多 5 筆、總風險 ≤10%（現價可進優先，其次依排名）；部位＝上限×大盤係數
 function pkSlots(picks,reg){
-  // v7.26：大盤偏空時不再擋多方（名額=0），改為調整建議小倉位；取消 5 筆名額上限
+  // v7.33：統一由 unifiedMktLight 決定大盤係數與倉位標示，消除與今日決策第 1 關的矛盾
+  const L=unifiedMktLight(MKT);
   let slots=0, riskSum=0;
   picks.forEach(r=>{
-    const weakMkt=r.side==='多' && ((r.style==='短線'&&reg.nLS===0)||(r.style==='波段'&&reg.nLW===0));
-    const fac=r.side==='空'?(reg.shortSize||0.2):(weakMkt?0.2:(reg.size||0.5));
-    r.pos=r.cap*fac; r.risk=r.pos*r.dist; r.blocked=false; r.weakMkt=weakMkt;
+    const fac=r.side==='空'?(reg.shortSize||0.3):L.fac;
+    r.pos=r.cap*fac; r.risk=r.pos*r.dist; r.blocked=false; r.weakMkt=(r.side==='多' && L.tier!=='bull');
   });
   picks.slice().sort((a,b)=>((b.x&&b.x.d==='買進'?1:0)-(a.x&&a.x.d==='買進'?1:0))||(b.rank-a.rank)).forEach(r=>{
     slots++; riskSum+=r.risk;
-    r.slot=r.weakMkt?'大盤偏弱：小倉（建議 15%～20%）':'建議倉位 '+(r.pos*100).toFixed(0)+'%';
+    const pStr=(r.pos*100).toFixed(0)+'%';
+    if(r.side==='空'){
+      r.slot='空方參考（單筆 '+pStr+'）';
+    } else if(L.tier==='bull'){
+      r.slot='單筆 '+pStr+'（總倉 '+L.pos+'）';
+    } else if(L.tier==='mid'){
+      r.slot='波段偏空・中倉偏下緣（單筆 '+pStr+'｜總倉 '+L.pos+'）';
+    } else {
+      r.slot='大盤偏弱・小倉（單筆 '+pStr+'｜總倉 '+L.pos+'）';
+    }
   });
   return {slots:slots,riskSum:riskSum};
 }
@@ -7009,6 +7153,7 @@ async function runPicks(){
   await ensureMkt();
   if(!INDMAP){ PKMSG='讀取產業別…'; renderPicks(); await loadIndustry(); }
   const T=all.reduce((a,s)=>String(s.data_date||'')>a?String(s.data_date||''):a,'');
+  const customGrpNames=new Set(groups.filter(g=>!PK_MIXED.includes(g.name) && g.name.indexOf('自選群組')!==0).map(g=>g.name));
   const xs=[]; PKX={};
   all.forEach(s=>{
     if(/^00/.test(s.id)) return;
@@ -7016,16 +7161,18 @@ async function runPicks(){
     // v7.26：資料日不是最新不刪除，改標「資料較舊（日期）」
     x.stale_date=(T && String(s.data_date||'')!==T)?String(s.data_date||'未知'):'';
     const sec=groups.filter(g=>!PK_MIXED.includes(g.name) && g.name.indexOf('自選群組')!==0 && (g.stocks||[]).some(t=>t.id===s.id)).map(g=>g.name);
-    x.grp=sec.length?sec[0]:((INDMAP&&INDMAP[s.id])||'未分類');
+    const rawGrp=sec.length?sec[0]:((INDMAP&&INDMAP[s.id])||'未分類');
+    x.grp=pkMergeGroupName(rawGrp, customGrpNames);
     xs.push(x); PKX[x.id]=x;
   });
   const by={}; xs.forEach(x=>{ (by[x.grp]=by[x.grp]||[]).push(x); });
-  // v7.26：取消族群 ≥4 檔與僅取前 2 族群限制，全部族群計分當標籤
+  // v7.33：全部族群照常列出不刪股，但主流／弱勢判定須 n ≥ 3，n < 3 標「樣本不足」
   const G={}; Object.keys(by).forEach(k=>{ if(by[k].length>=1 && k!=='未分類') G[k]=pkGroupStat(by[k]); });
   const ranked=pkScoreGroups(G), gscore={}; ranked.forEach(([k,g])=>gscore[k]=g.score);
   const reg=pkRegime();
   const main=ranked.filter(v=>v[1].tag==='主流').map(v=>v[0]);
-  const C=pkPre(xs,gscore,main);
+  const weakGrps=ranked.filter(v=>v[1].tag==='弱勢').map(v=>v[0]);
+  const C=pkPre(xs,gscore,main,weakGrps);
   const ids=[...new Set([].concat(C.ls,C.lw,C.ss,C.sw,C.watch).map(x=>x.id))];
   PKMSG='抓候選股五段式 0/'+ids.length+'…'; renderPicks();
   await pkFetchFive(ids);
@@ -7069,8 +7216,57 @@ async function runPicks(){
     if(far(a)) a={ok:false,reason:'回檔>25%，不列'}; if(far(b)) b={ok:false,reason:'回檔>25%，不列'};
     if(a.ok||b.ok) watch.push({x:x,hot:true,a:a,b:b,why2:'主流股太熱（乖離20 '+x.b20.toFixed(1)+'%），等回檔'}); });
   const SL=pkSlots(picks,reg), slots=SL.slots, riskSum=SL.riskSum;
+  // v7.33：為每個族群建立最具代表性個股（主流／偏多列最強 1～3 多頭、弱勢列最弱 1～3、中性列 1～2 觀察）
+  const pickById={}; picks.forEach(r=>{ if(!pickById[r.x.id]) pickById[r.x.id]=r; });
+  const groupReps={};
+  const repLongScore=x=>{
+    const rs=(x.rs60!=null)?(0.5*x.rs20+0.5*x.rs60):x.rs20;
+    const rh=x.rh||pkRhyme(x);
+    return rs + (x.d==='買進'?18:x.d==='持有'?10:0) + (x.nh||rh.breakout?12:0)
+      + (x.ma10&&x.price>=x.ma10?(x.m10up?8:4):0) + (x.ma20&&x.price>=x.ma20?(x.m20up?6:3):0)
+      + Math.min(x.vr||0, 3)*3;
+  };
+  const repShortScore=x=>{
+    const rs=(x.rs60!=null)?(0.5*x.rs20+0.5*x.rs60):x.rs20;
+    return -rs + (x.d==='賣出'?14:x.d==='空手'?6:0) + (x.nl?10:0)
+      + (x.ma20&&x.price<x.ma20?6:0) + (x.ma60&&x.price<x.ma60?6:0);
+  };
+  ranked.forEach(([k,g])=>{
+    const mem=(by[k]||[]).slice();
+    if(!mem.length){ groupReps[k]={kind:'',items:[]}; return; }
+    const isShort=(g.tag==='弱勢');
+    const isMain=(g.tag==='主流');
+    const isSmall=(g.tag==='樣本不足');
+    const limit=isMain?3:(isShort?3:2);
+    let cand=isShort
+      ? mem.filter(x=>!isReboundProtected(x.id)).sort((a,b)=>repShortScore(b)-repShortScore(a))
+      : mem.sort((a,b)=>repLongScore(b)-repLongScore(a));
+    if(isShort && !cand.length) cand=mem.sort((a,b)=>repShortScore(b)-repShortScore(a));
+    const chosen=cand.slice(0, limit).map(x=>{
+      const rh=x.rh||pkRhyme(x);
+      let plan=pickById[x.id]||null;
+      const side=isShort?'空':'多';
+      if(!plan){
+        const p=pkPlan(side,'短線',x,pkEntries(side,'短線',x,x.price,true));
+        if(p&&p.ok) plan=Object.assign({side:side,style:'短線'},p);
+      }
+      const tags=[];
+      if(rh.breakout) tags.push('突破首根放量');
+      if(x.b20>15) tags.push('過熱>15%不追');
+      if(isSmall) tags.push('單兵');
+      else if(!isMain && !isShort) tags.push('觀察');
+      if(isReboundProtected(x.id)) tags.push('🔄跌深反彈候選');
+      if(x.ma20 && x.price<x.ma20 && !isShort) tags.push('月線下');
+      if(x.stale_date) tags.push('資料較舊');
+      return {x:x, side:side, plan:plan, tags:tags};
+    });
+    groupReps[k]={
+      kind: isMain?'主流最強多頭':(isShort?'弱勢空方／警戒':(isSmall?'樣本不足・單兵觀察':'中性領頭觀察')),
+      items: chosen
+    };
+  });
   PKRES={t:ts(),T:T,mdate:(MKT&&MKT['日期'])||'',mclose:(MKT&&MKT['收盤'])||'',reg:reg,ranked:ranked,main:main,
-    weak:ranked.filter(v=>v[1].score<=35).map(v=>v[0]),picks:picks,watch:watch,n:xs.length,nall:all.length,riskSum:riskSum,slots:slots,
+    weak:weakGrps,groupReps:groupReps,picks:picks,watch:watch,n:xs.length,nall:all.length,riskSum:riskSum,slots:slots,
     unc:xs.filter(x=>x.grp==='未分類').length};
   PKBUSY=false; PKMSG='';
   renderPicks();
@@ -7086,25 +7282,70 @@ function renderPicks(){
   const M=MKT||{}, sig=M['收盤價訊號']||{}, reg=R.reg;
   const stale=R.mdate&&R.T&&R.mdate!==R.T?'<span style="color:#ff9f0a">⚠ 日期不同：'+(R.mdate<R.T?'大盤資料較舊':'個股資料較舊')+'</span>':'兩邊同日';
   h+='<div class="pk-box">計算時間 '+R.t+'<br>大盤資料日 <b>'+(R.mdate||'—')+'</b>（收盤 '+(R.mclose||'—')+'）／個股資料日 <b>'+(R.T||'—')+'</b>（'+R.n+' 檔）　'+stale+'</div>';
-  h+='<div class="x-sec">一、大盤濾網</div><div class="pk-box">盤勢 <b>'+reg.regime+'</b>｜波段方向 '+(M['波段方向']||'—')+'｜日線 '+(sig['日線']||'—')+'、週線 '+(sig['週線']||'—')
-    +'<br>做多名額：短線 '+reg.nLS+'、波段 '+reg.nLW+'（部位係數 '+Math.round(reg.size*100)+'%）'
-    +'<br>做空：'+(reg.oversold?'大盤有「超跌・別追空」警示 → 不追空，只列「等反彈到壓力再空」':'可現價進場（仍須通過風報比）')
-    +'<br>解鎖做多（爆量長下影線）：'+(reg.unlock?'已出現':'未出現')+'；系統止穩旗標：'+(reg.stab?'亮':'未亮')
-    +'<br>持倉上限：同時最多 5 筆、總風險 ≤10%（每筆最多賠總資金 2%）。目前名單佔用 '+R.slots+' 筆、風險 '+(R.riskSum*100).toFixed(1)+'%</div>';
-  h+='<div class="x-sec">二、族群排行（系統自算 0～100）</div><div class="pk-wrap"><table class="pk-t" style="min-width:620px"><tr><th>族群</th><th>檔數</th><th>分數</th><th>判定</th><th>站上季線</th><th>季線上揚</th><th>日多</th><th>週多</th><th>量增價升</th><th>RS20</th></tr>'
-    +R.ranked.map(([k,g])=>'<tr><td>'+k+'</td><td>'+g.n+'</td><td><b>'+g.score+'</b></td><td style="color:'+(g.tag==='主流'?'#ff453a':g.tag==='弱勢'?'#30d158':'#9fb6cc')+'">'+g.tag+'</td><td>'+Math.round(g.above60)+'%</td><td>'+Math.round(g.m60up)+'%</td><td>'+Math.round(g.dbull)+'%</td><td>'+Math.round(g.wbull)+'%</td><td>'+Math.round(g.volup)+'%</td><td>'+(g.rs20>=0?'+':'')+g.rs20.toFixed(1)+'</td></tr>').join('')
-    +'</table></div><div class="x-note">主流：'+(R.main.join('、')||'（無）')+'；弱勢（放空池）：'+(R.weak.join('、')||'（無）')+(R.unc?'；另有 '+R.unc+' 檔查不到產業別，不參與評分':'')+'</div>';
-  h+='<div class="x-sec">三、精選表</div>';
-  if(!R.picks.length) h+='<div class="empty">今天沒有同時通過「結構停損≤12%、風報比≥2、進場價離現價≤8%」的標的（寧缺勿濫）</div>';
-  else h+='<div class="pk-wrap"><table class="pk-t"><tr><th>代號</th><th>名稱</th><th>族群</th><th>短線/波段</th><th>多/空</th><th>狀態</th><th>進場</th><th>目標</th><th>停損</th><th>停損依據</th><th>風報比</th><th>部位上限%</th><th>名額</th><th>口訣</th><th>理由</th></tr>'
-    +R.picks.map(r=>{ const x=r.x, col=r.side==='多'?'#ff453a':'#30d158';
+  const L=unifiedMktLight(MKT);
+  h+='<div class="x-sec">一、大盤濾網</div><div class="pk-box">大盤燈號 <b>'+L.dot+' '+L.t+'</b>'
+    +'<br>盤勢 <b>'+reg.regime+'</b>｜波段方向 '+(M['波段方向']||'—')+'｜日線 '+(sig['日線']||'—')+'、週線 '+(sig['週線']||'—')
+    +'<br>倉位控管：不刪股、不設 5 筆硬上限，改依總倉位 <b>'+L.pos+'</b>（單筆風險上限 2%、係數 '+Math.round(L.fac*100)+'%）與出場紀律控管；目前精選表共 <b>'+R.slots+'</b> 檔。'
+    +'<br>做空：'+(reg.oversold?'大盤有「超跌・別追空」警示 → 不追空，只列「等反彈到壓力再空」':'可依結構壓力評估')
+    +'｜系統止穩旗標：'+(reg.stab?'亮':'未亮')+'</div>';
+  const repCardHtml=(it)=>{
+    const x=it.x, p=it.plan, chgCol=x.chg>=0?'#ff6b6b':'#4ade80';
+    const tagHtml=it.tags.map(t=>'<span class="pk-rep-tag'+(t.indexOf('過熱')>=0?' hot':t.indexOf('跌深')>=0?' reb':'')+'">'+t+'</span>').join('');
+    const act=p?('<b>'+(p.status||'參考')+'</b>｜進 <b>'+pkF(p.entry)+'</b>｜目標 <b>'+pkF(p.target)+'</b>｜停損 <b>'+pkF(p.stop)+'</b>（'+(p.basis||'結構位')+'）'):'觀察（無結構進場位）';
+    return '<div class="pk-rep-item'+(it.side==='空'?' short':'')+'">'
+      +'<div class="pk-rep-head"><span class="pk-rep-id">'+x.id+'</span><span class="pk-rep-nm">'+x.name+'</span>'
+      +'<span>收 <b>'+pkF(x.price)+'</b> <span style="color:'+chgCol+'">('+(x.chg>=0?'+':'')+x.chg.toFixed(1)+'%)</span></span>'
+      +'<span>RS20 <b>'+(x.rs20>=0?'+':'')+x.rs20.toFixed(1)+'%</b></span>'
+      +'<span>距MA20 <b>'+(x.b20>=0?'+':'')+x.b20.toFixed(1)+'%</b></span>'
+      +'<span>寶塔 <b>'+x.d+'</b></span>'+tagHtml+'</div>'
+      +'<div class="pk-rep-act">'+act+'</div></div>';
+  };
+  h+='<div class="x-sec">二、族群排行與代表強股（系統自算 0～100｜主流／弱勢須 ≥3 檔）</div><div class="pk-wrap"><table class="pk-t" style="min-width:620px"><tr><th>族群</th><th>檔數</th><th>分數</th><th>判定</th><th>站上季線</th><th>季線上揚</th><th>日多</th><th>週多</th><th>量增價升</th><th>RS20</th></tr>'
+    +R.ranked.map(([k,g])=>{
+      const tCol=g.tag==='主流'?'#ff453a':g.tag==='弱勢'?'#30d158':g.tag==='樣本不足'?'#8b9bb0':'#9fb6cc';
+      const rep=(R.groupReps&&R.groupReps[k])||{kind:'',items:[]};
+      const openAttr=(g.tag==='主流'||g.tag==='弱勢')?' open':'';
+      let row='<tr><td><b>'+k+'</b></td><td>'+g.n+'</td><td><b>'+g.score+'</b></td><td style="color:'+tCol+';font-weight:700">'+g.tag+'</td><td>'+Math.round(g.above60)+'%</td><td>'+Math.round(g.m60up)+'%</td><td>'+Math.round(g.dbull)+'%</td><td>'+Math.round(g.wbull)+'%</td><td>'+Math.round(g.volup)+'%</td><td>'+(g.rs20>=0?'+':'')+g.rs20.toFixed(1)+'</td></tr>';
+      if(rep.items&&rep.items.length){
+        row+='<tr class="pk-rep-row"><td colspan="10"><details class="pk-rep-det"'+openAttr+'><summary>'+rep.kind+'（'+rep.items.length+' 檔）：'+rep.items.map(it=>it.x.id+' '+it.x.name).join('、')+'</summary><div class="pk-rep-list">'+rep.items.map(repCardHtml).join('')+'</div></details></td></tr>';
+      }
+      return row;
+    }).join('')
+    +'</table></div><div class="x-note">主流（≥3檔）：'+(R.main.join('、')||'（無）')+'；弱勢（≥3檔，放空池）：'+(R.weak.join('、')||'（無）')+'；未達 3 檔之族群標示「樣本不足」照常列出、不判主流。'+(R.unc?'另有 '+R.unc+' 檔查不到產業別，不參與評分。':'')+'</div>';
+  h+='<div class="x-sec">三、精選表（依族群排行分組，共 '+R.picks.length+' 檔）</div>';
+  if(!R.picks.length) h+='<div class="empty">目前沒有符合核心買訊（寶塔買進／持有＋站上 10MA）或弱勢放空條件的標的</div>';
+  else {
+    const rankOrder=R.ranked.filter(v=>v[1].n>=PK.MIN_GROUP).map(v=>v[0]);
+    const rankMeta={}; R.ranked.forEach(([k,g])=>{ rankMeta[k]=g; });
+    const grpBuckets={}; const otherPicks=[];
+    R.picks.forEach(r=>{
+      const gm=rankMeta[r.x.grp];
+      if(gm && gm.n>=PK.MIN_GROUP){ (grpBuckets[r.x.grp]=grpBuckets[r.x.grp]||[]).push(r); }
+      else otherPicks.push(r);
+    });
+    const renderPickRow=r=>{ const x=r.x, col=r.side==='多'?'#ff453a':'#30d158';
       const why='族群「'+x.grp+'」；RS20 '+(x.rs20>=0?'+':'')+x.rs20.toFixed(1)+'；量比 '+x.vr+'；乖離20 '+x.b20.toFixed(1)+'%；週線'+x.w+(x.wkenv?'('+x.wkenv+')':'')
         +(r.blocker?'；目標前有'+r.blocker[1]+' '+pkF(r.blocker[0]):'')
         +(r.style==='波段'?(r.side==='多'?'；收盤破月線 '+pkF(x.ma20)+' 賣一半、破季線 '+pkF(x.ma60)+' 全出':'；收盤站上月線 '+pkF(x.ma20)+' 回補一半、站上季線 '+pkF(x.ma60)+' 全補'):'')
         +(x.rh.lvl==='低位'&&r.side==='多'?'；低檔鈍化：不因賣出訊號／布林下軌單獨出場，只看結構停損收盤跌破':'')
         +(x.rh.lvl==='低位'&&r.side==='空'?'；低位不追空，等反彈':'');
       return '<tr><td class="dm-id">'+x.id+'</td><td>'+x.name+'</td><td>'+x.grp+'</td><td>'+r.style+'</td><td style="color:'+col+';font-weight:800">'+r.side+'</td><td>'+r.status+(r.status!=='現價可進'?'（現價'+((r.entry-x.price)/x.price*100>=0?'+':'')+((r.entry-x.price)/x.price*100).toFixed(1)+'%）':'')+'</td>'
-        +'<td>'+pkF(r.entry)+'</td><td>'+pkF(r.target)+'</td><td>'+pkF(r.stop)+'（'+(r.dist*100).toFixed(1)+'%）</td><td>'+r.basis+'</td><td>'+r.rr.toFixed(1)+'</td><td>'+(r.blocked?'0（未放行）':(r.pos*100).toFixed(0)+'%')+'</td><td>'+r.slot+'</td><td>'+(x.rh.tags.join('、')||x.rh.vol)+'</td><td class="why">'+why+'</td></tr>'; }).join('')+'</table></div>';
+        +'<td>'+pkF(r.entry)+'</td><td>'+pkF(r.target)+'</td><td>'+pkF(r.stop)+'（'+(r.dist*100).toFixed(1)+'%）</td><td>'+r.basis+'</td><td>'+r.rr.toFixed(1)+'</td><td>'+(r.blocked?'0（未放行）':(r.pos*100).toFixed(0)+'%')+'</td><td>'+r.slot+'</td><td>'+(x.rh.tags.join('、')||x.rh.vol)+'</td><td class="why">'+why+'</td></tr>';
+    };
+    let rowsHtml='';
+    rankOrder.forEach(k=>{
+      const arr=grpBuckets[k]; if(!arr||!arr.length) return;
+      const gm=rankMeta[k];
+      arr.sort((a,b)=>((b.x&&b.x.d==='買進'?1:0)-(a.x&&a.x.d==='買進'?1:0))||(b.rank-a.rank));
+      rowsHtml+='<tr class="pk-grp-hdr"><td colspan="15">📌 '+k+'（'+gm.tag+'｜'+gm.score+' 分｜本族入選 '+arr.length+' 檔）</td></tr>'+arr.map(renderPickRow).join('');
+    });
+    if(otherPicks.length){
+      otherPicks.sort((a,b)=>((b.x&&b.x.d==='買進'?1:0)-(a.x&&a.x.d==='買進'?1:0))||(b.rank-a.rank));
+      rowsHtml+='<tr class="pk-grp-hdr"><td colspan="15">📌 單兵／其他（樣本不足或未分類｜共 '+otherPicks.length+' 檔）</td></tr>'+otherPicks.map(renderPickRow).join('');
+    }
+    h+='<div class="pk-wrap"><table class="pk-t"><tr><th>代號</th><th>名稱</th><th>族群</th><th>短線/波段</th><th>多/空</th><th>狀態</th><th>進場</th><th>目標</th><th>停損</th><th>停損依據</th><th>風報比</th><th>部位上限%</th><th>建議倉位</th><th>口訣</th><th>理由</th></tr>'
+      +rowsHtml+'</table></div>';
+  }
   h+='<div class="x-note">部位上限＝每筆最多賠總資金 2% ÷ 停損距離；短線（重倉）最多 100%、波段（半倉）取 50% 與 2%÷停損 的較小者。空方（融券／個股期貨）實際可下單量以券商保證金規定為準。停損一律以「收盤」跌破／站上為準。</div>';
   h+='<div class="x-sec">四、觀察名單</div>';
   if(!R.watch.length) h+='<div class="empty">無</div>';
@@ -7569,9 +7810,9 @@ function renderRsRadar(){
       +'<div class="rs-kpi"><small>明日翻多 / 翻空關卡</small><b>'+rsFmt(M.dc20_hi,0)+' / '+rsFmt(M.dc20_lo,0)+'</b></div>'
       +'<div class="rs-kpi"><small>EMA20 vs EMA60</small><b>'+rsFmt(M.ema20,0)+' vs '+rsFmt(M.ema60,0)+'</b> <small style="display:inline">'+(M.is_struct_bear?'(結構空)':'(結構多)')+'</small></div>'
     +'</div></div>';
-  h+='<div class="rs-rules"><b>D 版 3 條骨幹（7年163檔零後見之明回測 +4,579.7%・CAGR +73.8%・連 7 年正報酬）</b><br>'
-    +'① <b>大盤開關</b>：DC20 翻多做多、翻空清光多單；僅 DC20 翻空且 EMA20＜EMA60 才放空，翻多立刻強補。<br>'
-    +'② <b>先歸納主流再選股（低量放寬：20日均成交值 ≥ 5,000 萬 OR 今日 ≥ 1 億）</b>：以 16 大細分主題＋官方 35 產業歸納「≥2 檔創高且均 RS 前 2 名」主流（空頭反之），優先從主流挑前 5 強（每族上限 3 檔，不足再補全市場單兵）。<br>'
+  h+='<div class="rs-rules"><b>D 版骨幹（v7.26 去蕪存菁＋v7.33 統一倉位燈號）</b><br>'
+    +'① <b>大盤燈號</b>：依寶塔與 DC20／EMA 分四級控管總倉位（多頭 60%～80%｜寶塔多但DC20未翻 30%～50%｜回檔 15%～30%｜結構空頭 10%～20%），非多頭不刪多方改採小倉。<br>'
+    +'② <b>全市場動態歸納（流動性 ≥ 3,000 萬，不設檔數上限）</b>：以 16 大細分主題＋官方 35 產業歸納主流（≥2 檔創高），符合核心買訊（寶塔買進／持有＋站上 10MA）全數列出，族群作標籤。<br>'
     +'③ <b>風險提示與出場</b>：不刪龍頭，改標 <b>🆕 首日突破</b> 與 <b>距 MA20</b>（≤12% 起漲區、&gt;20% 減碼或等「持有＋收跌」拉回低接）；多單收盤破 MA20 出、空單守 min(20日高, +8%)。<br>'
     +'④ <b>⚡ 逆勢最強主流試單通道</b>：大盤非多頭時，若多頭 #1 主流 ≥2 檔創高且均 RS ≥ +25%，開放 <b>小倉 15%～20%</b> 切入該族 <b>距 MA20 ≤ 15%</b> 前 1～2 強；出場改採緊防守（收盤破 <b>10MA</b> 或 <b>−7%</b> 硬停損取較近者），過熱則等拉回 10MA／「持有＋收跌」低接。'
     +'<br><span style="color:#7aa8d0">已掃描 '+st.scanned+' 檔（合格流動性 '+st.liquid+' 檔｜多頭突破 '+st.long_breakout_count+' 檔｜空頭爆量破底 '+st.short_breakdown_count+' 檔｜耗時 '+(st.elapsed_sec||0)+' 秒；快取 '+(st.cached?'命中':'即時')+'，已 '+Math.round((st.age_sec||0)/60)+' 分鐘）</span></div>';
@@ -7601,7 +7842,7 @@ function renderRsRadar(){
     +[['first','排序：首日突破優先→RS'],['rs','排序：RS 由高到低'],['chg','排序：漲幅%'],['vr','排序：量比'],['ma20','排序：距MA20']].map(([k,l])=>'<option value="'+k+'"'+(RS_SORT===k?' selected':'')+'>'+l+'</option>').join('')
     +'</select></div>';
   const rsLongFiltered=sortCommonRows(rsLongAll.filter(r=>matchCommonFilter(r,RS_FILT,wset)), RS_SORT);
-  const posBadge=reg==='bull'?'✅ 大盤多頭・建議倉位 60%～80%':(reg==='short'?'🟠 大盤偏弱（結構空頭）・建議小倉 10%～20%':'🟡 大盤偏弱（回檔）・建議小倉 15%～30%');
+  const posBadge=M.regime_label||(reg==='bull'?'🟢 大盤多頭｜建議倉位 60%～80%':(reg==='short'?'🔴 大盤偏弱（結構空頭）｜建議小倉 10%～20%':'🟠 大盤偏弱（回檔）｜建議小倉 15%～30%'));
   h+='<div class="rs-sec-h long"><span>🔥 多頭買訊全名單（寶塔翻紅／持有＋站上 10MA＋流動性 ≥3,000萬｜共 '+rsLongFiltered.length+' 檔，不設上限）</span><span class="rs-badge">'+posBadge+'</span></div>';
   h+=renderRsTable(rsLongFiltered, 'long');
   h+='<div class="rs-sec-h watch"><span>👀 接近 20 日新高觀察（距突破 ≤ 3%｜共 '+(D.long_watch5||[]).length+' 檔）</span><span class="rs-badge">明日突破候選</span></div>';
@@ -7670,6 +7911,84 @@ function rebStatusBadge(code, tag){
     : 'reb-st-wait';
   return '<span class="reb-st '+cls+'">'+decEsc(tag||'⏳ 待觸發')+'</span>';
 }
+// ════════ v7.34：🔋 底量超頂量（獨立觀察名單，不是買訊）════════
+let BV=null, BVBIZ=false, BVMSG='', BVFILTER='ALL', BVGROUP='ALL', BVT=0;
+async function loadBottomVolume(refresh){
+  if(BVBIZ) return;
+  BVBIZ=true; BVMSG='載入底量超頂量觀察名單…';
+  if(xtab==='bottomvol') renderBottomVolume();
+  let got=null;
+  try{
+    for(let i=0;i<400;i++){
+      const r=await fetch('/api/bottom-volume'+((refresh&&i===0)?'?refresh=1':''),{signal:AbortSignal.timeout(25000)});
+      const j=await r.json();
+      if(j&&j.state==='ready'){got=j;break;}
+      if(!j||j.ok===false||j.state==='error'){got={ok:false,error:(j&&j.error)||'掃描失敗'};break;}
+      BVMSG=(j.stage||'掃描中…')+(j.total?(' '+j.done+'/'+j.total):'')+'（已 '+(j.elapsed||0)+' 秒）';
+      if(xtab==='bottomvol'){
+        const el=document.getElementById('bv-progress');
+        if(el) el.textContent=BVMSG;
+      }
+      await new Promise(rs=>setTimeout(rs,3000));
+    }
+  }catch(e){got={ok:false,error:'載入失敗，請按「↻ 重新掃描」再試'};}
+  if(got&&got.ok) BV=got;
+  else if(BV&&BV.ok&&BV.items) BV=Object.assign({},BV,{warning:(got&&got.error||'掃描逾時')+'；目前顯示上一次成功的資料。'});
+  else BV=got||{ok:false,error:'掃描時間較久，請稍後按「↻ 重新掃描」再試'};
+  BVT=Date.now(); BVBIZ=false;
+  if(xtab==='bottomvol') renderBottomVolume();
+}
+function bvEsc(x){return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function bvNum(x){return x==null||!isFinite(Number(x))?'—':Number(x).toLocaleString('en-US',{maximumFractionDigits:2});}
+function renderBottomVolume(){
+  const m=document.getElementById('main');
+  if(!BV&&!BVBIZ){loadBottomVolume(false);return;}
+  if(BV&&!BVBIZ&&BVT&&Date.now()-BVT>1800000){BVT=0;loadBottomVolume(false);return;}
+  const note='歷史回測：綠燈後用寶塔線出場平均 −0.58%；綠燈後固定抱 60 天 +3.28%；隨機進場抱 60 天 +3.91%；黃燈後再跌破底量 K 低點 15% 以上的誘多陷阱比例 22.4%。因此本欄僅供觀察，不是買訊。';
+  let h='<div class="grp-bar" style="flex-wrap:wrap"><div class="x-title">🔋 底量超頂量 <span class="rs-badge" style="margin-left:4px;color:#fde047">觀察名單，不是買訊</span></div>'
+    +'<button class="scan-btn" onclick="loadBottomVolume(true)"'+(BVBIZ?' disabled':'')+'>'+(BVBIZ?'掃描中…':'↻ 重新掃描')+'</button></div>'
+    +'<div class="bv-root" style="display:none"></div><div class="bv-note"><b style="color:#fde047">觀察名單，不是買訊。</b> '+note+'</div>';
+  if(BVBIZ&&!BV){
+    m.innerHTML=h+'<div class="rs-prog"><div class="rs-prog-t" id="bv-progress">'+decEsc(BVMSG)+'</div><div class="rs-prog-sub">背景分批掃描上市櫃全市場一年日線，完成後自動顯示。</div></div>';
+    return;
+  }
+  if(!BV||!BV.ok){m.innerHTML=h+'<div class="empty">'+decEsc((BV&&BV.error)||'掃描失敗')+'</div>';return;}
+  if(BVBIZ) h+='<div class="x-note" id="bv-progress">'+decEsc(BVMSG)+'</div>';
+  h+=snapBanner(BV);
+  if(BV.warning) h+='<div class="x-note" style="color:#fde047">'+decEsc(BV.warning)+'</div>';
+  const all=Array.isArray(BV.items)?BV.items:[], st=BV.stats||{};
+  h+='<div class="x-note">資料日 '+decEsc(BV.data_date||'—')+'｜'+decEsc(st.universe_note||'')+'｜已掃描 '+(st.scanned||0)+'/'+(st.universe||0)+' 檔'
+    +(st.missing?('（另有 '+st.missing+' 檔資料不足）'):'')+'</div>'
+    +'<details class="x-note" style="margin:6px 0"><summary style="cursor:pointer">觀察條件說明</summary>'
+    +'頂量＝近 120 個交易日最高價前後 5 天內的最大成交量（不使用未來資料）。收盤較高點回落 ≥25% 後，某日成交量 ≥頂量，列為 🟡；臨界價＝該底量 K 最高價。之後收盤高於臨界價，且成交量 ≥前 5 日均量 1.5 倍，列為 🟢。收盤跌破底量 K 低點即失效；底量 K 後超過 60 個交易日移除。新的底量 K 會取代舊紀錄。盤中只使用已收盤資料。距臨界價＝（收盤－臨界價）÷臨界價，負數代表還在臨界價下方。</details>';
+  const greens=all.filter(r=>r.state==='green').length, yellows=all.filter(r=>r.state==='yellow').length;
+  h+='<div class="bv-filters">'
+    +[['ALL','全部 '+all.length],['yellow','🟡 等突破 '+yellows],['green','🟢 已帶量突破 '+greens]].map(([k,l])=>'<button class="scan-btn'+(BVFILTER===k?' bv-on':'')+'" onclick="BVFILTER='+"'"+k+"'"+';renderBottomVolume()">'+l+'</button>').join('');
+  const groupsCount={};
+  all.forEach(r=>{const g=r.group||'其他';groupsCount[g]=(groupsCount[g]||0)+1;});
+  h+='<select class="scan-btn" onchange="BVGROUP=this.value;renderBottomVolume()" aria-label="篩選族群"><option value="ALL">全部族群</option>'
+    +Object.keys(groupsCount).sort((a,b)=>groupsCount[b]-groupsCount[a]).map(g=>'<option value="'+bvEsc(g)+'"'+(BVGROUP===g?' selected':'')+'>'+bvEsc(g)+' ('+groupsCount[g]+')</option>').join('')
+    +'</select></div>';
+  const rows=all.filter(r=>(BVFILTER==='ALL'||r.state===BVFILTER)&&(BVGROUP==='ALL'||(r.group||'其他')===BVGROUP));
+  if(!rows.length){m.innerHTML=h+'<div class="empty">目前沒有符合條件的觀察股票。</div>';return;}
+  h+='<div class="pk-wrap"><table class="pk-t bv-table"><thead><tr><th>股票</th><th>族群</th><th>狀態</th><th>收盤</th><th>臨界價</th><th>底量K低點<br><small>停損參考</small></th><th>距底量K<br><small>交易日</small></th><th>距臨界價</th></tr></thead><tbody>';
+  rows.forEach(r=>{
+    const dp=Number(r.distance_pct)||0;
+    h+='<tr><td data-label="股票"><b>'+decEsc(r.id)+'</b> '+decEsc(r.name)+(r.low_liquidity?'<br><small style="color:#fbbf24">低成交值</small>':'')+'</td>'
+      +'<td data-label="族群">'+decEsc(r.group||'其他')+'</td>'
+      +'<td data-label="狀態"><span style="color:'+(r.state==='green'?'#86efac':'#fde047')+'">'+decEsc(r.state_label||'')+'</span>'
+      +(r.green_date?'<br><small>突破日 '+decEsc(r.green_date)+'</small>':'')
+      +(r.above_line_without_volume?'<br><small>站上臨界價，尚未確認帶量</small>':'')+'</td>'
+      +'<td data-label="收盤">'+bvNum(r.close)+(r.data_date&&r.data_date!==BV.data_date?'<br><small>'+decEsc(r.data_date)+'</small>':'')+'</td>'
+      +'<td data-label="臨界價"><b>'+bvNum(r.critical)+'</b></td>'
+      +'<td data-label="底量K低點">'+bvNum(r.bottom_low)+'</td>'
+      +'<td data-label="距底量K">'+decEsc(r.days_since)+' 天<br><small>'+decEsc(r.bottom_date)+'</small></td>'
+      +'<td data-label="距臨界價" style="color:'+(dp>0?'#fca5a5':(dp<0?'#86efac':'#e2e8f0'))+'">'+(dp>0?'+':'')+dp.toFixed(2)+'%<br><small>'+(Number(r.distance_points)>0?'+':'')+bvNum(r.distance_points)+' 元</small></td></tr>';
+  });
+  h+='</tbody></table></div><div class="x-note">資料來源：'+decEsc(BV.source||'—')+'｜產生時間：'+decEsc(BV.generated_at||'—')+'（台北時間）。低成交值＝近 20 日均成交值低於 3,000 萬元，僅標示，不移除。</div>';
+  m.innerHTML=h;
+}
+
 function renderReboundRadar(){
   const m=document.getElementById('main');
   if(!REB && !REBBUSY){ loadReboundRadar(false); return; }
@@ -7926,11 +8245,35 @@ function flPdfReport(D,A,sessionKey,now){
     +((D.from_snapshot)?('<div class="snapshot">'+e(D.snapshot_label||('📦 盤後快照，產生時間 '+(D.snapshot_time||D.generated_at||'—')+'（台北時間）'))+'</div>'):'')
     +'</header>';
   h+='<div class="hero '+cls(D.light)+'"><div class="light">'+e(label)+'</div><div class="price"><span>現價</span><b>'+f(D.price)+'</b></div></div>';
-  try{  // v7.32：今日操作結論放在 PDF 最上方
-    const R32=fl32Decision(D,A,sessionKey);
-    if(R32 && R32.headline){
-      h+='<section class="decision"><h2>🎯 今日操作結論</h2><p class="note first"><b>'+e(R32.headline)+'</b></p>'
-        +(R32.lines&&R32.lines.length?('<ul>'+R32.lines.map(x=>'<li>'+e(x)+'</li>').join('')+'</ul>'):'')+'</section>';
+  try{  // v7.34：天地單劇本＋精簡支撐壓力地圖（單頁 A4）
+    const SR=D&&D.sr_zones;
+    if(SR && SR.script && SR.direction){
+      const dir=SR.direction, sc=SR.script;
+      h+='<section class="decision"><h2>🎯 今日天地單劇本（'+e(dir.bias)+'｜'+e(dir.regime)+'）</h2>';
+      if(sc.main) h+='<p class="note first"><b>主劇本：</b>'+e(sc.main.text)+'</p>';
+      if(sc.alt) h+='<p class="note"><b>次劇本：</b>'+e(sc.alt.text)+'</p>';
+      if(sc.no_trade && sc.no_trade.length) h+='<p class="note small"><b>不做條件：</b>'+e(sc.no_trade.slice(0,3).join('／'))+'</p>';
+      const res=(SR.resistance||[]).slice().sort((a,b)=>b.mid-a.mid);
+      const sup=(SR.support||[]).slice().sort((a,b)=>b.mid-a.mid);
+      const rRk=new Map((SR.resistance||[]).map((z,i)=>[z,i+1]));
+      const sRk=new Map((SR.support||[]).map((z,i)=>[z,i+1]));
+      const zRow=(z,lbl)=>{
+        const rng=(z.low===z.high)?f(z.mid):(f(z.low)+'～'+f(z.high));
+        const top2=(z.lines||[]).slice(0,3).map(x=>x.name+' '+f(x.value)).join('、');
+        return '<tr><td><b>'+lbl+'</b></td><td><b>'+rng+'</b></td><td>'+Number(z.score).toFixed(1)+'（'+z.families+'系統）</td><td class="left">'+e(top2)+'</td></tr>';
+      };
+      h+='<table style="margin-top:4px"><colgroup><col style="width:10%"><col style="width:23%"><col style="width:17%"><col style="width:50%"></colgroup>'
+        +'<tr><th>關卡</th><th>價位區間</th><th>匯聚強度</th><th>主要組成</th></tr>'
+        +res.map(z=>zRow(z,'壓'+(rRk.get(z)||1))).join('')
+        +'<tr style="background:#eef6ff"><td><b>現價</b></td><td><b>'+f(SR.price)+'</b></td><td colspan="2" class="left">多空線 '+f(SR.sess_ref)+'　｜　日均線 '+f(SR.sess_avg)+'（'+e(SR.sess_avg_dir||'—')+'）</td></tr>'
+        +sup.map(z=>zRow(z,'撐'+(sRk.get(z)||1))).join('')
+        +'</table></section>';
+    }else{
+      const R32=fl32Decision(D,A,sessionKey);
+      if(R32 && R32.headline){
+        h+='<section class="decision"><h2>🎯 今日操作結論</h2><p class="note first"><b>'+e(R32.headline)+'</b></p>'
+          +(R32.lines&&R32.lines.length?('<ul>'+R32.lines.map(x=>'<li>'+e(x)+'</li>').join('')+'</ul>'):'')+'</section>';
+      }
     }
   }catch(err32){}
   try{
@@ -8017,7 +8360,7 @@ function flPdfReport(D,A,sessionKey,now){
   }
 
   h+='<footer>'+(D.source?('<div>資料來源：'+e(D.source)+(D.generated_at?('｜資料產生時間 '+e(D.generated_at)+'（台北時間）'):'')+'</div>'):'')
-    +'<div class="foot"><b>僅供分析參考，非投資建議</b><span>天天STOCK v7.32</span></div></footer>';
+    +'<div class="foot"><b>僅供分析參考，非投資建議</b><span>天天STOCK v7.34</span></div></footer>';
 
   const css='@page{size:A4 portrait;margin:9mm}'
     +'*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
@@ -8485,16 +8828,98 @@ function fl32Decision(D,A,sessionKey){
   try{ fl32Rules(D,S,J,light,price,buf,sym,f,fp).forEach(x=>lines.push(x)); }catch(errR){}
   return {ok:true,tone:tone,headline:headline,lines:lines,jiangbo:J,side:side,stretch:stretch};
 }
+function fl34LadderHtml(D, SR){
+  if(!SR) return '';
+  const dec=(D&&D.decimals!=null)?Number(D.decimals):(D&&D.symbol==='NYF'?2:0);
+  const f=x=>fl32Fmt(x,dec);
+  const res=(SR.resistance||[]).slice().sort((a,b)=>b.mid-a.mid);
+  const sup=(SR.support||[]).slice().sort((a,b)=>b.mid-a.mid);
+  const all=res.concat(sup);
+  const maxScore=Math.max(10, ...all.map(z=>Number(z.score)||0));
+  const famZh={jiangbo:'江波',golden:'黃金',golden_major:'大波段黃金',pivot:'前波高低',bb:'22T布林',ma:'均線',round:'整數'};
+  const row=(z,isRes,rankIdx)=>{
+    const cls=isRes?'res':'sup';
+    const tag=(isRes?'壓':'撐')+rankIdx;
+    const rng=(z.low===z.high)?f(z.mid):(f(z.low)+'～'+f(z.high));
+    const dist=(z.dist>=0?'+':'')+f(z.dist);
+    const pct=Math.min(100,Math.max(12,Math.round((Number(z.score)||0)/maxScore*100)));
+    const lines=(z.lines||[]).map(ln=>'<span class="sr-chip">'+decEsc(ln.name)+' <b>'+f(ln.value)+'</b> <small style="color:#94a3b8">['+(famZh[ln.family]||ln.family)+']</small></span>').join('');
+    return '<details class="sr-zone '+cls+'"><summary>'
+      +'<span class="sr-ztag '+cls+'">'+tag+'</span>'
+      +'<span class="sr-zrange">'+rng+'</span>'
+      +'<span class="sr-zdist">'+dist+'</span>'
+      +'<span class="sr-bar"><span class="sr-bar-fill '+cls+'" style="width:'+pct+'%"></span></span>'
+      +'<span class="sr-zscore">'+Number(z.score).toFixed(1)+'分｜'+z.families+'系統</span>'
+      +'</summary><div class="sr-zlines">'+(lines||'<span>無明細</span>')+'</div></details>';
+  };
+  // Preserve strength rank (1=strongest) while displaying in vertical price order
+  const rRank=new Map((SR.resistance||[]).map((z,i)=>[z,i+1]));
+  const sRank=new Map((SR.support||[]).map((z,i)=>[z,i+1]));
+  let h='<div class="sr-ladder"><div class="sr-ladder-h">'
+    +'<div style="font-size:14px;font-weight:800;color:#f8fafc">🗺️ 支撐壓力地圖 <span class="rs-badge" style="margin-left:4px">多系統匯聚・點各區展開明細</span></div>'
+    +'<div style="font-size:11.5px;color:#94a3b8">容差 ±'+f(SR.tol)+'｜越長越強</div></div>';
+  res.forEach(z=>{ h+=row(z,true,rRank.get(z)||1); });
+  h+='<div class="sr-now"><span>▶ 現價 '+f(SR.price)+'</span>'
+    +'<span style="font-size:12px;font-weight:600;color:#bae6fd">多空線 '+f(SR.sess_ref)+'｜日均線 '+f(SR.sess_avg)+'（'+decEsc(SR.sess_avg_dir||'—')+'）</span></div>';
+  sup.forEach(z=>{ h+=row(z,false,sRank.get(z)||1); });
+  Object.keys(SR.golden||{}).forEach(k=>{
+    const g=SR.golden[k];
+    if(g&&g.reference_only&&g.levels){
+      h+='<div class="x-note sr-unadj" style="margin-top:8px;line-height:1.6"><b>'+decEsc(k)+'（未回補轉倉價差）</b>：'+f(g.dir==='下跌段'?g.high:g.low)+' → '+f(g.dir==='下跌段'?g.low:g.high)
+        +'｜由低點量 0.382：<b>'+f(g.levels['0.382'])+'</b>、0.5：<b>'+f(g.levels['0.5'])+'</b>、0.618：<b>'+f(g.levels['0.618'])+'</b>'
+        +'<br>僅供對照近月連續圖，不列入上方區間計分與天地單劇本。</div>';
+    }
+  });
+  h+='</div>';
+  return h;
+}
 function fl32DecisionHtml(D,A,sessionKey){
-  let R;
-  try{ R=fl32Decision(D,A,sessionKey); }catch(err){ return '<div class="empty">今日操作結論計算失敗：'+decEsc(err&&err.message||err)+'</div>'; }
+  let R=null;
+  try{ R=fl32Decision(D,A,sessionKey); }catch(err){ R=null; }
+  const SR=D&&D.sr_zones;
+  if(SR && SR.script && SR.direction){
+    const dir=SR.direction, sc=SR.script;
+    const bg=dir.bias==='偏多'?'bull':(dir.bias==='偏空'?'bear':'neutral');
+    const bCls=dir.bias==='偏多'?'bull':(dir.bias==='偏空'?'bear':'range');
+    let h='<div class="fl-banner '+bg+'" style="margin-top:8px">'
+      +'<div class="fl-title">🎯 今日天地單劇本（方向判斷）</div>'
+      +'<div class="sr-tags">'
+      +'<span class="sr-tag '+bCls+'">方向：'+decEsc(dir.bias)+'</span>'
+      +'<span class="sr-tag trend">盤型：'+decEsc(dir.regime)+(dir.regime==='盤整盤'?'（適合天地單）':'（逆勢減倉）')+'</span>'
+      +(dir.price_zone_pos?'<span class="sr-tag">'+decEsc(dir.price_zone_pos)+'</span>':'')
+      +(dir.upper_press?'<span class="sr-tag bear">⚠ 15分上軌下壓</span>':'')
+      +(dir.lower_hold?'<span class="sr-tag bull">⚡ 15分下軌撐起</span>':'')
+      +'</div>';
+    if(dir.reasons && dir.reasons.length){
+      h+='<div style="font-size:12.5px;color:#cbd5e1;margin-top:2px">依據：'+dir.reasons.map(x=>decEsc(x)).join('；')+'</div>';
+    }
+    h+='<div class="sr-grid">';
+    if(sc.main){
+      h+='<div class="sr-card main"><div class="sr-card-h">★ '+decEsc(sc.main.label||'主劇本')+'</div><div class="sr-card-b">'+decEsc(sc.main.text)+'</div></div>';
+    }
+    if(sc.alt){
+      h+='<div class="sr-card"><div class="sr-card-h">◇ '+decEsc(sc.alt.label||'次劇本')+'</div><div class="sr-card-b">'+decEsc(sc.alt.text)+'</div></div>';
+    }
+    h+='</div>';
+    if(sc.no_trade && sc.no_trade.length){
+      h+='<div class="sr-notrade"><b>🚫 不做條件：</b>'+sc.no_trade.map(x=>decEsc(x)).join('　｜　')+'</div>';
+    }
+    if(R && R.lines && R.lines.length){
+      h+='<details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px;color:#93c5fd">展開四層進出場細項檢核（日均線／江波圖／22T布林）</summary>'
+        +'<ul style="margin:6px 0 0 18px;padding:0;line-height:1.5;font-size:12.5px;color:#dbeafe">'+R.lines.map(x=>'<li>'+decEsc(x)+'</li>').join('')+'</ul></details>';
+    }
+    h+='<div class="fl-kv-s" style="margin-top:6px">整合多週期江波圖、三尺度黃金切割、前波高低點、22T布林與 60分 240T/120T。僅供操作參考。</div></div>';
+    h+=fl34LadderHtml(D, SR);
+    return h;
+  }
+  if(!R) return '<div class="empty">今日操作結論計算失敗</div>';
   const bg=R.tone==='bull'?'bull':(R.tone==='bear'?'bear':'neutral');
   let h='<div class="fl-banner '+bg+'" style="margin-top:8px"><div class="fl-title">🎯 今日操作結論</div>'
     +'<div class="fl-rule" style="font-size:15px;font-weight:700;margin-top:4px">'+decEsc(R.headline)+'</div>';
   if(R.lines && R.lines.length){
     h+='<ul style="margin:6px 0 0 18px;padding:0;line-height:1.55">'+R.lines.map(x=>'<li>'+decEsc(x)+'</li>').join('')+'</ul>';
   }
-  h+='<div class="fl-kv-s" style="margin-top:6px">綜合 60分 240T 燈號、當盤日均線 vs 多空線、15分／5分 22T 布林與寶塔、江波圖關卡。僅供操作參考。</div></div>';
+  h+='<div class="fl-kv-s" style="margin-top:6px">提示：目前顯示為舊版快照，按右上角「↻ 重新計算」即可載入 v7.34 支撐壓力地圖與天地單劇本。</div></div>';
   return h;
 }
 
@@ -9045,14 +9470,8 @@ async function decLoad(force){
   renderDecide();
 }
 function decLight(){
-  const M=MKT||{}, sig=M['收盤價訊號']||{};
-  const dA=sig['日線']||'', wd=M['波段方向']||'';
-  // v7.26：大盤燈號只決定建議倉位大小，不再擋多方個股
-  if(dA==='買進') return {k:'g',dot:'🟢',t:'寶塔買進・建議倉位 60%～80%',pos:'60%～80%'};
-  if(dA==='持有') return {k:'g',dot:'🟢',t:'寶塔持有・建議倉位 60%～80%',pos:'60%～80%'};
-  if(dA==='賣出') return {k:'w',dot:'🟠',t:'大盤偏弱：小倉（寶塔賣出・建議總倉位 10%～20%）',pos:'10%～20%'};
-  if(dA==='空手') return {k:'w',dot:'🟡',t:'大盤偏弱：小倉（寶塔空手・建議總倉位 15%～30%）',pos:'15%～30%'};
-  return {k:'w',dot:'⬜',t:'大盤訊號載入中・建議小倉 15%～20%',pos:'15%～20%'};
+  // v7.33：改由全站統一的 unifiedMktLight(MKT) 計算，兼顧日線寶塔與波段方向
+  return unifiedMktLight(MKT);
 }
 function decStockDate(){
   let T='';
@@ -9079,14 +9498,18 @@ function decItem(r, kind){
   const rrOk=plan? !!plan.ok : false;
   const tagStr=(x.v726_tags&&x.v726_tags.length)?(' ['+x.v726_tags.join('｜')+']'):'';
   if(side==='多'){
-    // v7.26：大盤偏弱不再判「避」，改標「大盤偏弱：小倉（建議倉位）」
-    if(L.k!=='g'){
-      verdict='買';
-      why='大盤偏弱：小倉（'+L.pos+'）'+(rh.bear?'｜口訣留意':'')+tagStr;
-    } else if(kind==='pick'&&r.status==='現價可進'){
+    // v7.33：先判斷是否可現價進場，再套用大盤倉位標示（修復大盤偏弱時誤把過熱／等回踩判成「買」）
+    const canBuyNow=(kind==='pick' && r.status==='現價可進');
+    if(!canBuyNow){
+      verdict='等';
+      const posNote=L.k==='y'?('｜波段偏空控倉（'+L.pos+'）'):(L.k==='w'?('｜大盤偏弱小倉（'+L.pos+'）'):'');
+      why=(kind==='hot'?'過熱，等拉回10MA':(r.status||'等回踩'))+posNote+tagStr;
+    } else if(L.k==='g'){
       verdict='買'; why='現價可進'+(rh.bear?'｜口訣留意':'')+tagStr;
+    } else if(L.k==='y'){
+      verdict='買'; why='寶塔多・波段偏空：中倉偏下緣（'+L.pos+'）'+(rh.bear?'｜口訣留意':'')+tagStr;
     } else {
-      verdict='等'; why=(kind==='hot'?'過熱，等拉回10MA':(r.status||'等回踩'))+tagStr;
+      verdict='買'; why='大盤偏弱：小倉（'+L.pos+'）'+(rh.bear?'｜口訣留意':'')+tagStr;
     }
   } else {
     label='弱勢標示';
@@ -9152,7 +9575,7 @@ function renderDecide(){
   if(md&&sd&&md!==sd) stale='<span class="dec-warn">⚠ 日期不同：'+(md<sd?'大盤資料較舊':'個股資料較舊')+'</span>';
   h+='<div class="dec-sub">大盤資料日 '+decEsc(md||'—')+'／個股資料日 '+decEsc(sd||'—')+'　'+stale+'</div>';
   const green=(L.k==='g' && MKT && M.__src!=='preview');
-  if(!green) h+='<div class="dec-stop">今天不做多，不用急著選股</div>';
+  if(!green && MKT && M.__src!=='preview') h+='<div class="dec-stop'+(L.k==='y'?' y':'')+'">'+decEsc(L.stopMsg||'大盤偏弱：控制小倉')+'</div>';
   h+='</div>';
   if(DEC_ERR) h+='<div class="empty">'+decEsc(DEC_ERR)+'</div>';
   // ── 第 2、3 關 ──
@@ -9161,14 +9584,21 @@ function renderDecide(){
   g23+='<div class="dec-gate"><div class="dec-q">第 2 關：錢在哪個族群？</div>';
   if(!R){ g23+='<div class="dec-sub">'+(PKBUSY?decEsc(PKMSG||'計算中…'):'尚無精選3+5 計算結果')+'</div>'; }
   else {
-    const mains=(R.ranked||[]).filter(v=>v[1].tag==='主流').slice(0,2);
+    const mains=(R.ranked||[]).filter(v=>v[1].tag==='主流' && v[1].n>=PK.MIN_GROUP).slice(0,3);
     if(!mains.length){
-      const top=(R.ranked||[])[0];
-      g23+='<div class="dec-line">今天沒有符合「主流」條件的族群'+(top?'（分數最高：'+decEsc(top[0])+' '+top[1].score+' 分，判定 '+decEsc(top[1].tag)+'）':'')+'。</div>';
+      const top=(R.ranked||[]).find(v=>v[1].n>=PK.MIN_GROUP)||(R.ranked||[])[0];
+      g23+='<div class="dec-line">今天沒有符合「主流（≥3檔）」條件的族群'+(top?'（分數最高：'+decEsc(top[0])+' '+top[1].score+' 分，判定 '+decEsc(top[1].tag)+'）':'')+'。</div>';
     } else {
       mains.forEach(([k,g],i)=>{
+        const rep=(R.groupReps&&R.groupReps[k]&&R.groupReps[k].items&&R.groupReps[k].items[0])||null;
+        let repHtml='';
+        if(rep){
+          const x=rep.x, p=rep.plan;
+          repHtml='<div class="dec-rep-line">👑 代表強股：<b>'+decEsc(x.id)+' '+decEsc(x.name)+'</b>　收 '+pkF(x.price)+'（'+(x.chg>=0?'+':'')+x.chg.toFixed(1)+'%）｜RS20 '+(x.rs20>=0?'+':'')+x.rs20.toFixed(1)+'%｜距MA20 '+(x.b20>=0?'+':'')+x.b20.toFixed(1)+'%'
+            +(p?('｜進 <b>'+pkF(p.entry)+'</b> / 標 <b>'+pkF(p.target)+'</b> / 損 <b>'+pkF(p.stop)+'</b>'):'')+'</div>';
+        }
         g23+='<div class="dec-grp"><span class="nm">'+(i+1)+'. '+decEsc(k)+'</span><span class="sc">'+g.score+' 分</span>'
-          +'<div class="dec-sub">理由：'+g.n+' 檔中 '+Math.round(g.above60)+'% 站上季線，相對大盤強弱 RS20 '+(g.rs20>=0?'+':'')+g.rs20.toFixed(1)+'%</div></div>';
+          +'<div class="dec-sub">理由：'+g.n+' 檔中 '+Math.round(g.above60)+'% 站上季線，相對大盤強弱 RS20 '+(g.rs20>=0?'+':'')+g.rs20.toFixed(1)+'%</div>'+repHtml+'</div>';
       });
     }
   }
@@ -9192,7 +9622,7 @@ function renderDecide(){
   h+='<div style="margin:10px 4px 4px;display:flex;flex-direction:column;gap:8px">'
     +'<button class="rs-quick-btn" onclick="moreGo(\\'buytable\\')">✅ 開啟全市場買訊總表（三條門檻全列・篩選與排序）</button>'
     +'<button class="rs-quick-btn" onclick="moreGo(\\'rs\\')">🎯 開啟 RS 主流多空雷達（全市場不限檔數＋主流標籤）</button>'
-    +'<button class="rs-quick-btn" onclick="moreGo(\\'ignition\\')">🔥 開啟族群同步點火雷達（個股點火即列・不要求創20日高）</button>'+'<button class="rs-quick-btn" onclick="moreGo(\\'rebound\\')">🔄 開啟跌深反彈候選（全市場跌深 ≥20%・PCB 必掃）</button>'+'<button class="rs-quick-btn" onclick="moreGo(\\'futlight\\')">🚦 開啟布林期貨多空燈（60分 240T／120T ＋ 三週期22T布林）</button></div>';
+    +'<button class="rs-quick-btn" onclick="moreGo(\\'ignition\\')">🔥 開啟族群同步點火雷達（個股點火即列・不要求創20日高）</button>'+'<button class="rs-quick-btn" onclick="moreGo(\\'rebound\\')">🔄 開啟跌深反彈候選（全市場跌深 ≥20%・PCB 必掃）</button>'+'<button class="rs-quick-btn" onclick="moreGo(\\'bottomvol\\')">🔋 開啟底量超頂量（觀察名單，不是買訊）</button>'+'<button class="rs-quick-btn" onclick="moreGo(\\'futlight\\')">🚦 開啟布林期貨多空燈（60分 240T／120T ＋ 三週期22T布林）</button></div>';
   h+='<div class="dec-sub" style="margin:4px 4px 0">所有燈號、分數、價位、風報比都是系統自動計算，不是保證。詳細表格請到「更多 → 精選3+5」或「🎯 RS主流多空雷達」。</div></div>';
   m.innerHTML=h;
 }
@@ -11418,6 +11848,17 @@ def _rs_clean_df(df):
     return out
 
 
+def _unified_market_light(ix_act, dc20_state, ema20, ema60):
+    """v7.33：全站後端統一四級大盤燈號與建議總倉位（供 RS 雷達與全市場買訊總表共用）"""
+    if ix_act in ('買進', '持有') and int(dc20_state) == 1:
+        return {'label': '🟢 大盤多頭（寶塔偏多＋DC20多頭）', 'suggested_position': '60%～80%', 'bcls': 'bull'}
+    if ix_act in ('買進', '持有'):
+        return {'label': '🟡 大盤反彈／震盪（寶塔翻多・DC20未翻）', 'suggested_position': '30%～50%', 'bcls': 'mid'}
+    if float(ema20) >= float(ema60):
+        return {'label': '🟠 大盤偏弱（回檔・寶塔' + str(ix_act) + '）', 'suggested_position': '15%～30%（小倉）', 'bcls': 'weak'}
+    return {'label': '🔴 大盤偏弱（結構空頭・寶塔' + str(ix_act) + '）', 'suggested_position': '10%～20%（小倉試單）', 'bcls': 'bear'}
+
+
 def _rs_calc_dc_state(close_1d, n_up=20, n_dn=20):
     n = len(close_1d)
     st = np.zeros(n, dtype=int)
@@ -11617,18 +12058,18 @@ def _rs_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=0.0, di
     ix_prev = float(ix_c[-2]) if len(ix_c) >= 2 else ix_close
     ix_chg_pct = ((ix_close / ix_prev) - 1.0) * 100.0 if ix_prev > 0 else 0.0
 
-    if dc20_state == 1:
-        regime = 'bull'
-        regime_label = '🟢 大盤多頭｜建議倉位 60%～80%'
-        action_note = '大盤 DC20 多頭：全市場符合三條核心門檻（寶塔買進／持有＋站上 10MA＋成交值 ≥ 3,000 萬）全部列出，不設上限；出場紀律＝收盤破 10MA、寶塔轉賣出或 −7%。'
-    elif is_struct_bear:
-        regime = 'short'
-        regime_label = '🟠 大盤偏弱（結構空頭）｜建議小倉 10%～20%'
-        action_note = '大盤 DC20 翻空且 EMA20 < EMA60：多方名單照常列出、不降級不判避，改以小倉（10%～20%）操作並嚴守 10MA／寶塔轉賣出／−7% 出場紀律；跌深反彈請同步看「🔄 跌深反彈候選」。'
+    _, ix_act, _ = calc_signal(pd.Series(ix_c))
+    regime = 'bull' if dc20_state == 1 else ('short' if is_struct_bear else 'cash')
+    _ml = _unified_market_light(ix_act, dc20_state, ema20, ema60)
+    regime_label = _ml['label'] + '｜建議倉位 ' + _ml['suggested_position']
+    if _ml['bcls'] == 'bull':
+        action_note = '大盤寶塔偏多且 DC20 多頭：全市場符合核心門檻（寶塔買進／持有＋站上 10MA＋成交值 ≥ 3,000 萬）全部列出，不設上限；出場紀律＝收盤破 10MA、寶塔轉賣出或 −7%。'
+    elif _ml['bcls'] == 'mid':
+        action_note = '大盤寶塔已翻多但 DC20 尚未翻多：建議總倉位 30%～50%（偏向下緣），精選主流不追高，嚴守 10MA／寶塔轉賣出／−7% 出場紀律。'
+    elif _ml['bcls'] == 'bear':
+        action_note = '大盤 DC20 翻空且 EMA20 < EMA60（結構空頭）：多方名單照常列出、不降級不判避，改以小倉（10%～20%）操作並嚴守出場紀律；跌深反彈請同步看「🔄 跌深反彈候選」。'
     else:
-        regime = 'cash'
-        regime_label = '🟡 大盤偏弱（回檔整理）｜建議小倉 15%～30%'
-        action_note = '大盤 DC20 翻空但 EMA20 ≥ EMA60：多方名單照常列出、不降級，建議倉位縮至 15%～30% 小倉操作，嚴守出場紀律。'
+        action_note = '大盤 DC20 翻空但 EMA20 ≥ EMA60（回檔整理）：多方名單照常列出、不降級，建議倉位縮至 15%～30% 小倉操作，嚴守出場紀律。'
 
     market = {
         'close': round(ix_close, 2),
@@ -11643,6 +12084,8 @@ def _rs_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=0.0, di
         'ema60': round(ema60, 2),
         'is_struct_bear': is_struct_bear,
         'regime': regime,
+        'tower_status': '新翻買進' if ix_act == '買進' else ix_act,
+        'suggested_position': _ml['suggested_position'],
         'regime_label': regime_label,
         'action_note': action_note,
     }
@@ -12065,14 +12508,8 @@ def _buy_table_compute_from_frames(twii_df, stock_frames, meta_map, elapsed_sec=
     ix_prev = float(ix_c[-2]) if len(ix_c) >= 2 else ix_close
     ix_chg = ((ix_close / ix_prev) - 1.0) * 100.0 if ix_prev > 0 else 0.0
 
-    if ix_act in ('買進', '持有') and dc20_state == 1:
-        light_label, sug_pos, bcls = '🟢 大盤多頭（寶塔偏多＋DC20多頭）', '60%～80%', 'bull'
-    elif ix_act in ('買進', '持有'):
-        light_label, sug_pos, bcls = '🟡 大盤反彈／震盪（寶塔翻多・DC20未翻）', '30%～50%', 'mid'
-    elif ema20 >= ema60:
-        light_label, sug_pos, bcls = '🟠 大盤偏弱（回檔・寶塔' + ix_act + '）', '15%～30%（小倉）', 'weak'
-    else:
-        light_label, sug_pos, bcls = '🔴 大盤偏弱（結構空頭・寶塔' + ix_act + '）', '10%～20%（小倉試單）', 'bear'
+    _ml = _unified_market_light(ix_act, dc20_state, ema20, ema60)
+    light_label, sug_pos, bcls = _ml['label'], _ml['suggested_position'], _ml['bcls']
 
     market = {
         'close': round(ix_close, 2),
@@ -13269,7 +13706,7 @@ def _compute_ignition_radar(asof_str=None, force=False, st=None, preloaded_frame
     ignited_themes_out.sort(key=lambda x: (x['ignited_count'], x['avg_chg_pct']), reverse=True)
     return {
         'ok': True,
-        'version': 'v7.26',
+        'version': 'v7.34',
         'data_date': data_date,
         'mv_mode': mv_mode,
         'full_market_count': len(code_to_yf),
@@ -14835,9 +15272,562 @@ def _fl_compute(sym, b5, notes=None):
         out['m30_22t'] = {k: _r30.get(k) for k in ('label', 'last_bar', 'close', 'bb_up', 'bb_mid', 'bb_lo', 'bb_mid_dir', 'bb_open', 'bb_pos')}
     except Exception:
         pass
+    try:  # v7.34：支撐壓力匯聚引擎＋方向判斷＋天地單劇本
+        out['sr_zones'] = _fl_sr_zones(sym, b5, fl_out=out)
+    except Exception:
+        out['sr_zones'] = None
     if notes.get('live_missing'):
         out['live_warning'] = '⚠ 期交所即時 1 分K 暫時抓不到，資料停在 ' + last['t'].strftime('%m-%d %H:%M')
     return out
+
+def _fl_unadj_joined(bars, rolls):
+    # 還原各合約當時的實際成交價，依時間直接接成近月連續序列（僅供支撐壓力大波段參考）。
+    if not rolls:
+        return bars
+    out = [dict(b) for b in bars]
+    for rl in rolls:
+        try:
+            at = _sh_dt.datetime.fromisoformat(str(rl['at']))
+            gap = float(rl.get('gap') or 0.0)
+        except Exception:
+            continue
+        if not gap:
+            continue
+        for b in out:
+            if b['t'] < at:
+                for k in ('o', 'h', 'l', 'c'):
+                    b[k] = b[k] - gap
+    return out
+
+
+def _fl_sr_zones(sym, b5, fl_out=None, sess_ref=None, sess_avg=None, sess_avg_dir=None):
+    """v7.34：支撐壓力匯聚引擎＋方向判斷＋今日天地單劇本（零外部依賴，沿用 b5 連續 5 分K）"""
+    import math
+    if not b5 or len(b5) < 15:
+        return None
+    p = 2 if sym == 'NYF' else 0
+    tick = 0.05 if sym == 'NYF' else 1.0
+    price = float(b5[-1]['c'])
+    if price <= 0:
+        return None
+    cur_sid = b5[-1]['sid']
+    cur_night = bool(b5[-1].get('night'))
+
+    b60 = _sh_resample(b5, 60)
+    b30 = _sh_resample(b5, 30)
+    b15 = _sh_resample(b5, 15)
+
+    levels = []
+    def add(val, name, family, weight):
+        if val is None or (not math.isfinite(val)) or val <= 0:
+            return
+        if abs(val - price) / price > 0.06:
+            return
+        levels.append({'v': round(float(val), p), 'name': name, 'fam': family, 'w': float(weight)})
+
+    # 依 session 分組
+    sess_order = []
+    sess_map = {}
+    for b in b5:
+        sid = b['sid']
+        if sid not in sess_map:
+            sess_map[sid] = {
+                'sid': sid, 'night': bool(b.get('night')), 'td': b.get('td'),
+                'o': float(b['o']), 'h': float(b['h']), 'l': float(b['l']), 'c': float(b['c']),
+                'v': float(b['v']), 'pv': float(b['c']) * float(b['v']), 'bars': [b],
+            }
+            sess_order.append(sid)
+        else:
+            s = sess_map[sid]
+            s['h'] = max(s['h'], float(b['h']))
+            s['l'] = min(s['l'], float(b['l']))
+            s['c'] = float(b['c'])
+            s['v'] += float(b['v'])
+            s['pv'] += float(b['c']) * float(b['v'])
+            s['bars'].append(b)
+
+    cur_s = sess_map[cur_sid]
+    prev_s = sess_map[sess_order[-2]] if len(sess_order) >= 2 else None
+
+    if sess_ref is None:
+        if cur_night:
+            sess_ref = prev_s['c'] if prev_s else cur_s['o']
+        else:
+            prev_days = [sess_map[sid] for sid in sess_order[:-1] if not sess_map[sid]['night']]
+            sess_ref = prev_days[-1]['c'] if prev_days else (prev_s['c'] if prev_s else cur_s['o'])
+
+    if sess_avg is None:
+        sess_avg = (cur_s['pv'] / cur_s['v']) if cur_s['v'] > 0 else price
+    if sess_avg_dir is None:
+        sb = cur_s['bars']
+        if len(sb) >= 6:
+            v_tot = sum(float(x['v']) for x in sb[:-5])
+            pv_tot = sum(float(x['c']) * float(x['v']) for x in sb[:-5])
+            avg_prev = (pv_tot / v_tot) if v_tot > 0 else sess_avg
+            diff = sess_avg - avg_prev
+            sess_avg_dir = '上揚' if diff > price * 0.0001 else ('下彎' if diff < -price * 0.0001 else '走平')
+        else:
+            sess_avg_dir = '走平'
+
+    # (1) 當盤江波圖
+    D_sess = max(abs(cur_s['h'] - sess_ref), abs(sess_ref - cur_s['l']))
+    sess_jb = None
+    if D_sess > 0:
+        sess_jb = {
+            'ref': round(sess_ref, p), 'high': round(cur_s['h'], p), 'low': round(cur_s['l'], p), 'D': round(D_sess, p),
+            'p1': round(sess_ref + D_sess, p), 'p05': round(sess_ref + 0.5 * D_sess, p),
+            'm05': round(sess_ref - 0.5 * D_sess, p), 'm1': round(sess_ref - D_sess, p),
+        }
+        add(sess_ref + D_sess, '當盤江波 +1D', 'jiangbo', 3.0)
+        add(sess_ref + 0.5 * D_sess, '當盤江波 +0.5D', 'jiangbo', 2.2)
+        add(sess_ref - 0.5 * D_sess, '當盤江波 -0.5D', 'jiangbo', 2.2)
+        add(sess_ref - D_sess, '當盤江波 -1D', 'jiangbo', 3.0)
+    add(sess_ref, '當盤多空線', 'jiangbo', 2.0)
+    add(sess_avg, '當盤日均線', 'ma', 2.0)
+
+    # (2) 多週期江波圖（5日／10日／近月20交易日；ref＝區間開始前一日收盤）＋前盤／前日高低點
+    daily = _sh_daily_from_5m(b5)
+    if prev_s:
+        add(prev_s['h'], '前盤高點', 'pivot', 2.5)
+        add(prev_s['l'], '前盤低點', 'pivot', 2.5)
+    if len(daily) >= 2:
+        add(daily[-2]['h'], '前日高點', 'pivot', 2.5)
+        add(daily[-2]['l'], '前日低點', 'pivot', 2.5)
+
+    multi_jb = {}
+    for n_days, lbl in ((5, '5日'), (10, '10日'), (20, '近月')):
+        if len(daily) >= min(n_days, 3):
+            win = daily[-n_days:]
+            pref = daily[-(n_days + 1)]['c'] if len(daily) > n_days else win[0]['o']
+            phi = max(d['h'] for d in win)
+            plo = min(d['l'] for d in win)
+            Dp = max(abs(phi - pref), abs(pref - plo))
+            if Dp > 0:
+                multi_jb[lbl] = {
+                    'ref': round(pref, p), 'high': round(phi, p), 'low': round(plo, p), 'D': round(Dp, p),
+                    'p1': round(pref + Dp, p), 'p05': round(pref + 0.5 * Dp, p),
+                    'm05': round(pref - 0.5 * Dp, p), 'm1': round(pref - Dp, p),
+                }
+                add(pref + Dp, '%s江波 +1D' % lbl, 'jiangbo', 3.0)
+                add(pref + 0.5 * Dp, '%s江波 +0.5D' % lbl, 'jiangbo', 2.0)
+                add(pref - 0.5 * Dp, '%s江波 -0.5D' % lbl, 'jiangbo', 2.0)
+                add(pref - Dp, '%s江波 -1D' % lbl, 'jiangbo', 3.0)
+
+    # (3) 三尺度黃金切割（15分短波段／60分中波段／60分近月大波段 20~30交易日）
+    golden_info = {}
+    def add_golden(lbl, H, L, down, fam='golden', w_core=3.0, w_ext=2.0):
+        rng = H - L
+        if rng <= 0:
+            return
+        golden_info[lbl] = {'high': round(H, p), 'low': round(L, p), 'dir': '下跌段' if down else '上漲段'}
+        if down:
+            add(L + 0.382 * rng, '%s黃金 0.382' % lbl, fam, w_core - 0.5)
+            add(L + 0.500 * rng, '%s黃金 0.5' % lbl, fam, w_core)
+            add(L + 0.618 * rng, '%s黃金 0.618' % lbl, fam, w_core)
+            add(L, '%s波段低點(1.0)' % lbl, fam, w_ext)
+            add(L - 0.382 * rng, '%s黃金延伸 1.382' % lbl, fam, w_ext)
+        else:
+            add(H - 0.382 * rng, '%s黃金 0.382' % lbl, fam, w_core)
+            add(H - 0.500 * rng, '%s黃金 0.5' % lbl, fam, w_core)
+            add(H - 0.618 * rng, '%s黃金 0.618' % lbl, fam, w_core)
+            add(H, '%s波段高點(1.0)' % lbl, fam, w_ext)
+            add(H + 0.382 * rng, '%s黃金延伸 1.382' % lbl, fam, w_ext)
+
+    sub15 = b15[-96:] if len(b15) >= 20 else b15
+    if len(sub15) >= 10:
+        hi15 = max(range(len(sub15)), key=lambda i: sub15[i]['h'])
+        lo15 = min(range(len(sub15)), key=lambda i: sub15[i]['l'])
+        if (sub15[hi15]['h'] - sub15[lo15]['l']) / price >= 0.008:
+            add_golden('15分', sub15[hi15]['h'], sub15[lo15]['l'], lo15 > hi15, 'golden', 2.8, 1.8)
+
+    sub60 = b60[-120:] if len(b60) >= 20 else b60
+    if len(sub60) >= 10:
+        hi60 = max(range(len(sub60)), key=lambda i: sub60[i]['h'])
+        lo60 = min(range(len(sub60)), key=lambda i: sub60[i]['l'])
+        if (sub60[hi60]['h'] - sub60[lo60]['l']) / price >= 0.012:
+            add_golden('60分中波段', sub60[hi60]['h'], sub60[lo60]['l'], lo60 > hi60, 'golden', 3.0, 2.0)
+
+    sub60_maj = b60[-450:]
+    if len(sub60_maj) >= 30:
+        lo_m = min(range(len(sub60_maj)), key=lambda i: sub60_maj[i]['l'])
+        hi_m = max(range(len(sub60_maj)), key=lambda i: sub60_maj[i]['h'])
+        hi_after_lo = max(x['h'] for x in sub60_maj[lo_m:])
+        rng_up = hi_after_lo - sub60_maj[lo_m]['l']
+        lo_after_hi = min(x['l'] for x in sub60_maj[hi_m:])
+        rng_dn = sub60_maj[hi_m]['h'] - lo_after_hi
+        if lo_m > hi_m and rng_up / price >= 0.035:
+            add_golden('大波段(近月)', hi_after_lo, sub60_maj[lo_m]['l'], False, 'golden_major', 4.0, 2.5)
+        elif hi_m > lo_m and rng_dn / price >= 0.035:
+            add_golden('大波段(近月)', sub60_maj[hi_m]['h'], lo_after_hi, True, 'golden_major', 4.0, 2.5)
+        elif rng_up >= rng_dn and rng_up / price >= 0.025:
+            add_golden('大波段(近月)', hi_after_lo, sub60_maj[lo_m]['l'], False, 'golden_major', 4.0, 2.5)
+        elif rng_dn / price >= 0.025:
+            add_golden('大波段(近月)', sub60_maj[hi_m]['h'], lo_after_hi, True, 'golden_major', 4.0, 2.5)
+
+    # v7.34 補充：另列「未回補轉倉價差」的近月連續黃金切割，僅供參考。
+    # 測試加入計分後，開盤後 30 分鐘的逐盤回測報酬下降，因此不納入區間計分與劇本。
+    # 網站歷史 K 棒會把轉倉缺口回補到舊合約；看盤軟體的近月連續圖常直接接上各合約實際成交價。
+    # 微台與小台追蹤同一指數，但兩者轉倉時間可能不同，故微台優先參考小台近月連續。
+    try:
+        with _SH_HIST_LOCK:
+            _ref_sym = sym
+            _ref_bars = b5
+            _ref_rolls = list((_SH_HIST.get('rolls') or {}).get(sym) or [])
+            if sym == 'TMF':
+                _mx = (_SH_HIST.get('data') or {}).get('MTX') or []
+                if _mx and b5[-1]['t'] - _mx[0]['t'] > _sh_dt.timedelta(days=3):
+                    _mx_cut_end = None
+                    for _j in range(len(_mx) - 1, -1, -1):
+                        if _mx[_j]['t'] <= b5[-1]['t']:
+                            _mx_cut_end = _j
+                            break
+                    # 小台歷史可能比本商品的即時資料落後；只使用當下以前的資料。
+                    if _mx_cut_end is not None and b5[-1]['t'] - _mx[_mx_cut_end]['t'] <= _sh_dt.timedelta(days=4):
+                        _ref_sym = 'MTX'
+                        _ref_bars = _mx[:_mx_cut_end + 1]
+                        _ref_rolls = list((_SH_HIST.get('rolls') or {}).get('MTX') or [])
+        if _ref_rolls and (sym in ('MTX', 'TMF', 'NYF')):
+            # 只處理確實使用已轉倉資料的序列；合成／獨立傳入的資料不套用其他序列的轉倉紀錄。
+            _start = _ref_bars[0]['t']
+            if _ref_sym == sym:
+                _stored = (_SH_HIST.get('data') or {}).get(sym) or []
+                _match = False
+                if _stored:
+                    _probe = b5[0]
+                    for _x in _stored:
+                        if _x['t'] == _probe['t']:
+                            _match = abs(float(_x['c']) - float(_probe['c'])) < 1e-6
+                            break
+                        if _x['t'] > _probe['t']:
+                            break
+            else:
+                _match = True
+            if _match:
+                _raw = _fl_unadj_joined(_ref_bars[-5400:], _ref_rolls)
+                _raw60 = _sh_resample(_raw, 60)[-450:]
+                if len(_raw60) >= 30:
+                    _lo = min(range(len(_raw60)), key=lambda i: _raw60[i]['l'])
+                    _hi = max(range(len(_raw60)), key=lambda i: _raw60[i]['h'])
+                    _L = float(_raw60[_lo]['l'])
+                    _H0 = float(_raw60[_hi]['h'])
+                    _cand = None
+                    _upH = float(max(x['h'] for x in _raw60[_lo:]))
+                    _dnL = float(min(x['l'] for x in _raw60[_hi:]))
+                    if _lo > _hi and (_upH - _L) / price >= 0.025:
+                        _cand = (_upH, _L, False)
+                    elif _hi > _lo and (_H0 - _dnL) / price >= 0.025:
+                        _cand = (_H0, _dnL, True)
+                    elif (_upH - _L) >= (_H0 - _dnL) and (_upH - _L) / price >= 0.025:
+                        _cand = (_upH, _L, False)
+                    elif (_H0 - _dnL) / price >= 0.025:
+                        _cand = (_H0, _dnL, True)
+                    if _cand:
+                        _H, _L2, _dn = _cand
+                        _old = golden_info.get('大波段(近月)') or {}
+                        if (abs(_H - float(_old.get('high') or 0)) > tick or
+                                abs(_L2 - float(_old.get('low') or 0)) > tick):
+                            _label = '小台近月連續大波段' if _ref_sym == 'MTX' else '近月連續大波段'
+                            _R = _H - _L2
+                            golden_info[_label] = {
+                                'high': round(_H, p), 'low': round(_L2, p),
+                                'dir': '下跌段' if _dn else '上漲段',
+                                'source': _ref_sym, 'roll_adjusted': False,
+                                'levels': {
+                                    '0.382': round(_L2 + 0.382 * _R, p),
+                                    '0.5': round(_L2 + 0.5 * _R, p),
+                                    '0.618': round(_L2 + 0.618 * _R, p),
+                                },
+                            }
+                            golden_info[_label]['reference_only'] = True
+    except Exception:
+        pass
+
+    # (4) 前波轉折高低點（15分／60分，各取近 5 個）
+    def find_pivots(bars_tf, left, right, max_n=5):
+        ph, pl = [], []
+        n = len(bars_tf)
+        for i in range(left, n - right):
+            h, l = bars_tf[i]['h'], bars_tf[i]['l']
+            if all(h >= bars_tf[j]['h'] for j in range(i - left, i + right + 1)) and any(h > bars_tf[j]['h'] for j in range(i - left, i + right + 1)):
+                ph.append(h)
+            if all(l <= bars_tf[j]['l'] for j in range(i - left, i + right + 1)) and any(l < bars_tf[j]['l'] for j in range(i - left, i + right + 1)):
+                pl.append(l)
+        return ph[-max_n:], pl[-max_n:]
+
+    ph15, pl15 = find_pivots(b15[-160:], 4, 4, 5)
+    for v in ph15: add(v, '15分前波高點', 'pivot', 2.0)
+    for v in pl15: add(v, '15分前波低點', 'pivot', 2.0)
+    ph60, pl60 = find_pivots(b60[-160:], 3, 3, 5)
+    for v in ph60: add(v, '60分前波高點', 'pivot', 3.0)
+    for v in pl60: add(v, '60分前波低點', 'pivot', 3.0)
+
+    # (5) 22T 布林（60/30/15/5分）
+    bb_map = {}
+    for tf_lbl, bars_tf, w_edge, w_mid in (
+        ('60分', b60, 3.0, 2.0),
+        ('30分', b30, 2.5, 1.5),
+        ('15分', b15, 2.2, 1.5),
+        ('5分', b5, 1.0, 0.8),
+    ):
+        bb = _sh_bb([x['c'] for x in bars_tf], n=22, k=2)
+        if bb:
+            bb_map[tf_lbl] = bb
+            add(bb[0], '%s 22T上軌' % tf_lbl, 'bb', w_edge)
+            add(bb[1], '%s 22T中軌' % tf_lbl, 'bb', w_mid)
+            add(bb[2], '%s 22T下軌' % tf_lbl, 'bb', w_edge)
+
+    # (6) 均線：60分 240T/120T、5分 240T
+    c60 = [x['c'] for x in b60]
+    ma240_60 = _sh_sma_last(c60, 240, 0)
+    ma120_60 = _sh_sma_last(c60, 120, 0)
+    ma240_dir, _, _ = _fl_slope5(c60, 240, look=5, thresh=0.01)
+    add(ma240_60, '60分 240T', 'ma', 3.0)
+    add(ma120_60, '60分 120T', 'ma', 2.5)
+    c5 = [x['c'] for x in b5]
+    ma240_5 = _sh_sma_last(c5, 240, 0)
+    m5_dir, _, _ = _fl_slope5(c5, 240, look=5, thresh=0.01)
+    add(ma240_5, '5分 240T', 'ma', 2.0 if m5_dir == '走平' else 1.5)
+
+    # (7) 百點整數關卡（弱權重 0.5，僅做匯聚微調，不單獨成區）
+    step = 1.0 if sym == 'NYF' else 100.0
+    base_r = math.floor(price / step) * step
+    for k in range(-20, 21):
+        rv = base_r + k * step
+        if rv > 0:
+            add(rv, '整數關卡 %s' % (int(rv) if p == 0 else ('%.2f' % rv)), 'round', 0.5)
+
+    # 上下方分開聚類，避免跨現價合併
+    tol = max(price * 0.0018, 2.0 * tick)
+    res_raw = sorted([x for x in levels if x['v'] > price + tick * 0.5], key=lambda x: x['v'])
+    sup_raw = sorted([x for x in levels if x['v'] < price - tick * 0.5], key=lambda x: x['v'])
+
+    def cluster_side(raw, side):
+        clusters = []
+        for lv in raw:
+            if not clusters:
+                clusters.append([lv])
+                continue
+            cur = clusters[-1]
+            if lv['v'] - cur[-1]['v'] <= tol and (lv['v'] - cur[0]['v']) <= tol * 2.2:
+                cur.append(lv)
+            else:
+                clusters.append([lv])
+        zones = []
+        for cl in clusters:
+            non_round = [x for x in cl if x['fam'] != 'round']
+            if not non_round:
+                continue
+            by_fam = {}
+            for x in cl:
+                by_fam.setdefault(x['fam'], []).append(x)
+            fams = [f for f in by_fam if f != 'round']
+            mults = (1.0, 0.5, 0.25, 0.15)
+            w_sum = 0.0
+            for fam, arr in by_fam.items():
+                for idx, item in enumerate(sorted(arr, key=lambda z: -z['w'])):
+                    w_sum += item['w'] * (mults[idx] if idx < len(mults) else 0.1)
+            fam_bonus = (len(fams) - 1) * 1.8 if len(fams) >= 2 else 0.0
+            raw_score = round(w_sum + fam_bonus, 1)
+            lo = min(x['v'] for x in non_round)
+            hi = max(x['v'] for x in non_round)
+            tw = sum(x['w'] for x in non_round)
+            mid = round(sum(x['v'] * x['w'] for x in non_round) / tw, p) if tw > 0 else round((lo + hi) / 2.0, p)
+            dist_pct = abs(mid - price) / price * 100.0
+            rank_score = round(raw_score / (1.0 + 0.18 * dist_pct), 2)
+            # 去除完全相同的名稱與數值重複項
+            seen = set()
+            clean_lines = []
+            for x in sorted(cl, key=lambda z: -z['w']):
+                key = (x['name'], x['v'])
+                if key in seen:
+                    continue
+                seen.add(key)
+                clean_lines.append({'name': x['name'], 'value': x['v'], 'family': x['fam'], 'weight': x['w']})
+            zones.append({
+                'low': round(lo, p), 'high': round(hi, p), 'mid': mid,
+                'score': raw_score, 'rank_score': rank_score,
+                'families': len(fams), 'family_list': sorted(fams),
+                'count': len(non_round), 'side': side,
+                'dist': round(mid - price, p), 'dist_pct': round(dist_pct, 2),
+                'lines': clean_lines,
+            })
+        zones.sort(key=lambda z: (-z['rank_score'], abs(z['dist'])))
+        return zones
+
+    res_all = cluster_side(res_raw, '壓力')
+    sup_all = cluster_side(sup_raw, '支撐')
+    res_top = res_all[:3]
+    sup_top = sup_all[:3]
+
+    # ── B. 方向判斷（偏多／偏空／盤整區間）＋ 趨勢盤 vs 盤整盤 ──
+    bull_pts = 0
+    bear_pts = 0
+    reasons = []
+    if ma240_dir == '翻揚':
+        bull_pts += 2
+        reasons.append('60分 240T 翻揚（波段偏多）')
+    elif ma240_dir == '下彎':
+        bear_pts += 2
+        reasons.append('60分 240T 下彎（波段偏空）')
+    else:
+        reasons.append('60分 240T 走平（波段中性）')
+
+    if price > sess_avg and sess_avg >= sess_ref:
+        bull_pts += 2
+        reasons.append('現價與日均線（%s）皆在多空線（%s）之上' % (_sh_fmt(sess_avg, p), _sh_fmt(sess_ref, p)))
+    elif price < sess_avg and sess_avg <= sess_ref:
+        bear_pts += 2
+        reasons.append('現價與日均線（%s）皆在多空線（%s）之下' % (_sh_fmt(sess_avg, p), _sh_fmt(sess_ref, p)))
+    elif price < sess_ref:
+        bear_pts += 1
+        reasons.append('現價位於多空線（%s）之下' % _sh_fmt(sess_ref, p))
+    else:
+        bull_pts += 1
+        reasons.append('現價位於多空線（%s）之上' % _sh_fmt(sess_ref, p))
+
+    bb15 = bb_map.get('15分')
+    if bb15:
+        if price > bb15[1]:
+            bull_pts += 1
+        elif price < bb15[1]:
+            bear_pts += 1
+
+    # 價格在最強壓力與最強支撐之間的位置（上／中／下三分之一）
+    price_zone_pos = '中段（兩關之間）'
+    R1 = res_top[0] if res_top else None
+    S1 = sup_top[0] if sup_top else None
+    if R1 and S1 and R1['low'] > S1['high']:
+        pos_ratio = (price - S1['high']) / (R1['low'] - S1['high'])
+        if pos_ratio >= 0.67:
+            price_zone_pos = '上三分之一（逼近壓力區，不宜追多）'
+            bear_pts += 1
+        elif pos_ratio <= 0.33:
+            price_zone_pos = '下三分之一（逼近支撐區，不宜殺空）'
+            bull_pts += 1
+
+    # 15分 上軌下壓 / 下軌撐起
+    d15 = (fl_out.get('tf_detail') or {}).get('15') if isinstance(fl_out, dict) else None
+    if d15 is None:
+        d15 = _fl_tf_detail(b15, p, 15, b5[-1]['t'])
+    upper_press = bool(d15 and d15.get('bb_up') is not None and d15['high'] >= d15['bb_up'] and d15['close'] < d15['bb_up'])
+    lower_hold = bool(d15 and d15.get('bb_lo') is not None and d15['low'] <= d15['bb_lo'] and d15['close'] > d15['bb_lo'])
+    if upper_press:
+        bear_pts += 2
+        reasons.append('15分剛收出「上軌下壓」（衝高收回上軌內）')
+    if lower_hold:
+        bull_pts += 2
+        reasons.append('15分剛收出「下軌撐起」（殺低收回下軌內）')
+
+    # 趨勢盤 vs 盤整盤（60分帶寬擴大＋價格貼軌＝趨勢盤，否則盤整盤）
+    bw60 = _sh_bb_series_bw(c60, n=22)
+    bw60_exp = bool(len(bw60) >= 6 and bw60[-6] > 0 and bw60[-1] > bw60[-6] * 1.05)
+    bb60 = bb_map.get('60分')
+    riding60 = False
+    if bb60 and bb60[0] > bb60[2]:
+        pb60 = (price - bb60[2]) / (bb60[0] - bb60[2])
+        riding60 = (pb60 >= 0.85 or pb60 <= 0.15)
+    regime = '趨勢盤' if (bw60_exp and riding60) else '盤整盤'
+
+    if bear_pts >= bull_pts + 2:
+        bias = '偏空'
+    elif bull_pts >= bear_pts + 2:
+        bias = '偏多'
+    else:
+        bias = '盤整區間'
+
+    # ── 今日天地單劇本（主劇本＋次劇本＋不做條件）──
+    stop_buf = round(max(price * 0.001, 4.0 * tick), p)
+    def fmt_z(z):
+        if not z:
+            return '—'
+        if z['low'] == z['high']:
+            return _sh_fmt(z['mid'], p)
+        return '%s～%s' % (_sh_fmt(z['low'], p), _sh_fmt(z['high'], p))
+
+    def make_short_plan(is_main):
+        if not R1:
+            return None
+        st = round(R1['high'] + stop_buf, p)
+        tgt = S1
+        tgt2 = sup_top[1] if len(sup_top) >= 2 else None
+        sz = '逆勢小倉（約 1/3 倉，趨勢盤優先等回踩順勢）' if (regime == '趨勢盤' and bias == '偏多') else ('標準倉位' if is_main else '備案小倉（約 1/2 倉）')
+        tgt_txt = ('預掛對向支撐區 %s 停利（空氣單）' % fmt_z(tgt)) if tgt else '先看 15分中軌，再看下軌'
+        if tgt2:
+            tgt_txt += '；續弱看次支撐 %s' % fmt_z(tgt2)
+        return {
+            'side': 'short',
+            'label': '主劇本・高空天地單' if is_main else '次劇本・壓力區試空',
+            'entry_low': R1['low'], 'entry_high': R1['high'], 'stop': st,
+            'target_low': tgt['low'] if tgt else None, 'target_high': tgt['high'] if tgt else None,
+            'size_note': sz,
+            'text': '反彈到壓力區 %s 掛空，硬停損 %s，%s。（%s）' % (fmt_z(R1), _sh_fmt(st, p), tgt_txt, sz),
+        }
+
+    def make_long_plan(is_main):
+        if not S1:
+            return None
+        st = round(S1['low'] - stop_buf, p)
+        tgt = R1
+        tgt2 = res_top[1] if len(res_top) >= 2 else None
+        sz = '逆勢小倉（約 1/3 倉，趨勢盤優先等反彈順勢）' if (regime == '趨勢盤' and bias == '偏空') else ('標準倉位' if is_main else '備案小倉（約 1/2 倉）')
+        tgt_txt = ('預掛對向壓力區 %s 停利（空氣單）' % fmt_z(tgt)) if tgt else '先看 15分中軌，再看上軌'
+        if tgt2:
+            tgt_txt += '；續強看次壓力 %s' % fmt_z(tgt2)
+        return {
+            'side': 'long',
+            'label': '主劇本・低多天地單' if is_main else '次劇本・支撐區試多',
+            'entry_low': S1['low'], 'entry_high': S1['high'], 'stop': st,
+            'target_low': tgt['low'] if tgt else None, 'target_high': tgt['high'] if tgt else None,
+            'size_note': sz,
+            'text': '拉回到支撐區 %s 掛多，硬停損 %s，%s。（%s）' % (fmt_z(S1), _sh_fmt(st, p), tgt_txt, sz),
+        }
+
+    if bias == '偏空':
+        main_plan, alt_plan = make_short_plan(True), make_long_plan(False)
+    elif bias == '偏多':
+        main_plan, alt_plan = make_long_plan(True), make_short_plan(False)
+    else:
+        # 盤整區間：離哪一側匯聚區較近就以該側為主劇本（或上軌下壓優先高空）
+        prefer_short = upper_press or (R1 and S1 and abs(R1['mid'] - price) <= abs(price - S1['mid']))
+        main_plan, alt_plan = (make_short_plan(True), make_long_plan(False)) if prefer_short else (make_long_plan(True), make_short_plan(False))
+
+    no_trade = [
+        '價格在壓力區與支撐區中間不打單（容易被雙向修理）。',
+        '乖離過大不追高殺低，只等掛單價到才出手。',
+        '一天一單就好，達標（例如 100 點或觸及對向停利區）即收工。',
+        '連假前或方向不明確時，收盤前平倉不留倉。',
+    ]
+    if regime == '趨勢盤':
+        no_trade.insert(0, '目前屬趨勢盤（60分開口擴大且貼軌），逆勢天地單減倉為 1/3 倉，優先順勢拉回／反彈進場。')
+
+    headline = '%s（%s）｜%s' % (bias, regime, main_plan['text'] if main_plan else '等待關鍵匯聚區成形再出手。')
+
+    return {
+        'price': round(price, p),
+        'tol': round(tol, p),
+        'sess_ref': round(sess_ref, p),
+        'sess_avg': round(sess_avg, p),
+        'sess_avg_dir': sess_avg_dir,
+        'resistance': res_top,
+        'support': sup_top,
+        'multi_jb': multi_jb,
+        'golden': golden_info,
+        'direction': {
+            'bias': bias,
+            'regime': regime,
+            'reasons': reasons[:3],
+            'price_zone_pos': price_zone_pos,
+            'upper_press': upper_press,
+            'lower_hold': lower_hold,
+        },
+        'script': {
+            'headline': headline,
+            'main': main_plan,
+            'alt': alt_plan,
+            'no_trade': no_trade,
+        },
+    }
+
 
 
 @app.route('/api/futures-light', methods=['GET'])
@@ -15680,6 +16670,337 @@ def api_futures_avgline():
     with _AV_LOCK:
         t0 = (_AV['jobs'].get(key) or {}).get('t0') or time.time()
     return jsonify({'ok': True, 'state': 'running', 'symbol': prod, 'stage': '讀取期交所 1 分K／逐筆資料…', 'elapsed': int(time.time() - t0)})
+
+
+# ════════ v7.34：🔋 底量超頂量觀察名單（觀察名單，不是買訊；唯讀 GET /api/bottom-volume）════════
+_BV_LOCK = _sh_threading.Lock()
+_BV_CACHE = {}
+_BV_JOB = {'running': False, 'state': 'idle', 'stage': '', 'done': 0, 'total': 0, 't0': 0.0, 'error': ''}
+_BV_TTL = 1800
+_BV_NOTE = '歷史回測：綠燈後用寶塔線出場平均 −0.58%；綠燈後固定抱 60 天 +3.28%；隨機進場抱 60 天 +3.91%；黃燈後再跌破底量 K 低點 15% 以上的誘多陷阱比例 22.4%。因此本欄僅供觀察，不是買訊。'
+
+
+def _bv_dl(tickers):
+    # 底量 K 需要前 120 個交易日，且最長觀察 60 天；既有 RS 掃描的 6 個月資料不足，改抓 1 年。
+    raw = None
+    for attempt in range(2):
+        try:
+            raw = yf.download(tickers, period='1y', auto_adjust=False, group_by='ticker',
+                              progress=False, threads=4)
+            if raw is not None and len(raw) > 0:
+                return raw
+        except Exception:
+            pass
+        if attempt == 0:
+            time.sleep(1.0)
+    return raw
+
+
+def _bv_extract(raw, sym, asof=''):
+    if raw is None or len(raw) == 0:
+        return None
+    df = raw
+    if isinstance(raw.columns, pd.MultiIndex):
+        if sym in raw.columns.get_level_values(0):
+            df = raw[sym].copy()
+        elif raw.columns.nlevels > 1 and sym in raw.columns.get_level_values(1):
+            df = raw.xs(sym, axis=1, level=1).copy()
+        else:
+            return None
+    cols = ['Open', 'High', 'Low', 'Close', 'Volume']
+    if any(c not in df.columns for c in cols):
+        return None
+    x = df[cols].astype(float).copy()
+    idx = pd.to_datetime(x.index)
+    if getattr(idx, 'tz', None) is not None:
+        idx = idx.tz_localize(None)
+    x.index = idx.normalize()
+    if asof:
+        x = x[x.index <= pd.Timestamp(asof)]
+    return x[~x.index.duplicated(keep='last')].sort_index()
+
+
+def _bv_eval(code, df, name='', group='', asof=''):
+    # 與 /workspace 回測相同：價格斷點（分割、減資）向後還原；量比用前 5 日均量，不含當天。
+    import math
+    if df is None or len(df) < 121:
+        return None
+    x = df[['Open', 'High', 'Low', 'Close', 'Volume']].astype(float).copy()
+    if asof:
+        x = x[x.index <= pd.Timestamp(asof)]
+    x = x.replace([np.inf, -np.inf], np.nan).dropna()
+    x = x[(x['Open'] > 0) & (x['High'] > 0) & (x['Low'] > 0) & (x['Close'] > 0) & (x['Volume'] > 0)]
+    x = x.tail(300)
+    n = len(x)
+    if n < 121:
+        return None
+    o = x['Open'].tolist(); h = x['High'].tolist(); l = x['Low'].tolist()
+    c = x['Close'].tolist(); v = x['Volume'].tolist()
+    raw_c = list(c); raw_v = list(v)
+    for i in range(n - 1, 0, -1):
+        gap = o[i] / c[i - 1]
+        if gap < 0.88 or gap > 1.12:
+            for j in range(i):
+                o[j] *= gap; h[j] *= gap; l[j] *= gap; c[j] *= gap
+                v[j] /= gap
+    dates = [pd.Timestamp(t).strftime('%Y-%m-%d') for t in x.index]
+    active = None
+    for t in range(120, n):
+        if active is not None:
+            age = t - active['b']
+            if age > 60 or c[t] < active['low']:
+                active = None
+            elif active['state'] == 'yellow':
+                v5 = sum(v[t - 5:t]) / 5.0
+                if c[t] > active['crit'] and v5 > 0 and v[t] >= 1.5 * v5:
+                    active['state'] = 'green'
+                    active['green'] = t
+                    active['green_vol_ratio'] = v[t] / v5
+        a = t - 119
+        mx = h[a]
+        p = a
+        for j in range(a + 1, t + 1):
+            if h[j] >= mx:
+                mx = h[j]
+                p = j
+        if p >= t or c[t] > mx * 0.75:
+            continue
+        tv = max(v[max(0, p - 5):min(t, p + 5) + 1])
+        if tv > 0 and v[t] >= tv:
+            # 一檔只保留最新一筆；新的底量 K 重新計算臨界價與 60 日期限。
+            active = {'b': t, 'crit': h[t], 'low': l[t], 'topv': tv, 'peak': mx, 'p': p,
+                      'bvol': v[t], 'state': 'yellow', 'green': None, 'green_vol_ratio': None}
+    if active is None:
+        return None
+    A = active
+    turns = [raw_c[j] * raw_v[j] for j in range(max(0, n - 20), n)]
+    avg_turn = sum(turns) / len(turns)
+    green = A['green']
+    res = {
+        'id': str(code), 'name': str(name or code), 'group': str(group or '其他'),
+        'state': A['state'],
+        'state_label': '🟢 突破' if A['state'] == 'green' else '🟡 底量過頂・等突破',
+        'data_date': dates[-1], 'close': round(c[-1], 2),
+        'critical': round(A['crit'], 2), 'bottom_low': round(A['low'], 2),
+        'bottom_date': dates[A['b']], 'days_since': n - 1 - A['b'],
+        'remaining_days': max(0, 60 - (n - 1 - A['b'])),
+        'distance_points': round(c[-1] - A['crit'], 2),
+        'distance_pct': round((c[-1] / A['crit'] - 1.0) * 100.0, 2),
+        'top_volume': int(round(A['topv'])), 'bottom_volume': int(round(A['bvol'])),
+        'volume_ratio': round(A['bvol'] / A['topv'], 2),
+        'peak_date': dates[A['p']], 'peak': round(A['peak'], 2),
+        'green_date': dates[green] if green is not None else None,
+        'green_days_since': (n - 1 - green) if green is not None else None,
+        'green_vol_ratio': round(A['green_vol_ratio'], 2) if A['green_vol_ratio'] is not None else None,
+        'avg_turnover': int(round(avg_turn)),
+        'low_liquidity': bool(avg_turn < 30_000_000),
+        'above_line_without_volume': bool(A['state'] == 'yellow' and c[-1] > A['crit']),
+        'watch_only': True,
+    }
+    if any(isinstance(z, float) and not math.isfinite(z) for z in res.values()):
+        return None
+    return res
+
+
+def _bv_universe(refresh=False):
+    try:
+        u = _mv_universe(force=refresh) or {}
+    except Exception:
+        u = {}
+    rows = u.get('rows') or []
+    if rows:
+        try:
+            ind, _ = _ind_map(wait=8)
+        except Exception:
+            ind = {}
+        ind = ind or {}
+        codes, meta = {}, {}
+        for r in rows:
+            c = str(r.get('id') or '').strip()
+            if not _mv_common(c) or c in codes:
+                continue
+            codes[c] = c + ('.TW' if str(r.get('market') or '上市').strip() == '上市' else '.TWO')
+            meta[c] = (str(r.get('name') or c), _rs_resolve_theme(c, ind.get(c) or ''))
+        if codes:
+            return codes, meta, '上市櫃全市場普通股（不設成交值門檻）'
+    codes, meta, info = _reb_discover_universe(force=refresh)
+    return codes, meta, '既有跌深反彈掃描股池（全市場名單暫時無法取得，改用備援）'
+
+
+def _bv_fallback(asof):
+    with _BV_LOCK:
+        c = _BV_CACHE.get(asof)
+        if c and c.get('data'):
+            return dict(c['data'])
+    if not asof:
+        try:
+            d = _snap_read_disk('bottom-volume', max_age=7 * 86400)
+            if d and isinstance(d.get('data'), dict) and d['data'].get('ok'):
+                return _snap_tag_payload(d['data'], d.get('meta') or {'generated_at_tw': d['data'].get('generated_at', '')})
+        except Exception:
+            pass
+    return None
+
+
+def _bv_scan_job(refresh=False, asof=''):
+    import gc
+    t0 = time.time()
+    st = _BV_JOB
+    try:
+        st['stage'] = '讀取上市櫃股票名單與官方收盤資料…'
+        codes, meta, universe_note = _bv_universe(refresh)
+        off = None if asof else _official_daily_ohlcv(force=refresh)
+        tickers = list(codes.values())
+        yf_to_code = {yf_t: c for c, yf_t in codes.items()}
+        st['total'] = len(tickers)
+        st['done'] = 0
+        items = []
+        scanned = 0
+        date_counts = {}
+        now = _sh_now()
+        today = now.strftime('%Y-%m-%d')
+        intraday = (now.hour * 60 + now.minute) < (13 * 60 + 40)
+        batch = 60
+        for k in range(0, len(tickers), batch):
+            chunk = tickers[k:k + batch]
+            st['stage'] = '分批讀取一年日線並計算底量超頂量…'
+            raw = _bv_dl(chunk)
+            for sym in chunk:
+                code = yf_to_code[sym]
+                try:
+                    df = _bv_extract(raw, sym, asof=asof)
+                    if df is None or len(df) == 0:
+                        continue
+                    if off and off.get('rows'):
+                        df = _patch_df_with_official(df, code, off)
+                    if asof:
+                        df = df[df.index <= pd.Timestamp(asof)]
+                    elif intraday:
+                        # 盤中未收完的日 K 不確認黃燈、綠燈或失效。
+                        df = df[df.index < pd.Timestamp(today)]
+                    valid = df.dropna(subset=['Close'])
+                    valid = valid[valid['Close'] > 0]
+                    if len(valid) < 121:
+                        continue
+                    scanned += 1
+                    dd = pd.Timestamp(valid.index[-1]).strftime('%Y-%m-%d')
+                    date_counts[dd] = date_counts.get(dd, 0) + 1
+                    nm, grp = meta.get(code, (code, '其他'))
+                    item = _bv_eval(code, df, nm, grp, asof=asof)
+                    if item:
+                        items.append(item)
+                except Exception:
+                    continue
+            del raw
+            gc.collect()
+            st['done'] = min(len(tickers), k + len(chunk))
+        if scanned == 0:
+            raise RuntimeError('目前無法取得足夠的個股日線資料')
+        latest = max(date_counts, key=lambda d: (date_counts[d], d))
+        items.sort(key=lambda r: (r['days_since'] if r['state'] == 'yellow' else r['green_days_since'], r['id']))
+        res = {
+            'ok': True, 'state': 'ready', 'watch_only': True,
+            'label': '觀察名單，不是買訊', 'note': _BV_NOTE,
+            'asof': asof or None, 'data_date': latest,
+            'generated_at': _sh_now().strftime('%Y-%m-%d %H:%M'),
+            'items': items,
+            'stats': {'universe': len(tickers), 'scanned': scanned,
+                      'missing': max(0, len(tickers) - scanned),
+                      'yellow': sum(1 for r in items if r['state'] == 'yellow'),
+                      'green': sum(1 for r in items if r['state'] == 'green'),
+                      'universe_note': universe_note, 'elapsed_sec': round(time.time() - t0, 1)},
+            'source': 'Yahoo Finance 一年日線＋證交所／櫃買中心官方收盤資料',
+        }
+        clean = _clean_json(res)
+        with _BV_LOCK:
+            _BV_CACHE[asof] = {'t': time.time(), 'data': clean}
+            st.update({'running': False, 'state': 'ready', 'error': ''})
+        if not asof:
+            try:
+                _snap_save_live('bottom-volume', clean)
+            except Exception:
+                pass
+    except Exception as ex:
+        with _BV_LOCK:
+            st.update({'running': False, 'state': 'error', 'error': '底量超頂量掃描失敗：' + str(ex)})
+
+
+@app.route('/api/bottom-volume', methods=['GET'])
+def api_bottom_volume():
+    # 唯讀觀察名單。可讀 bottom-volume 快照；舊快照沒有此項時改為獨立背景掃描。
+    refresh = request.args.get('refresh', '0') == '1'
+    asof = (request.args.get('asof') or '').strip()
+    sync_mode = request.args.get('sync', '0') == '1'
+    if asof:
+        try:
+            _sh_dt.datetime.strptime(asof, '%Y-%m-%d')
+        except Exception:
+            return jsonify({'ok': False, 'state': 'error', 'error': 'asof 格式須為 YYYY-MM-DD'}), 400
+    now = time.time()
+    with _BV_LOCK:
+        running = bool(_BV_JOB['running'])
+    if not refresh and not running:
+        with _BV_LOCK:
+            c0 = _BV_CACHE.get(asof)
+        if not asof:
+            try:
+                snap, snap_ts, _ = _snap_try_load('bottom-volume', mem_ts=c0['t'] if c0 else 0.0, max_age=86400)
+            except Exception:
+                snap, snap_ts = None, 0.0
+            if snap and isinstance(snap.get('items'), list):
+                with _BV_LOCK:
+                    _BV_CACHE[''] = {'t': snap_ts, 'data': snap}
+                out = dict(snap); out['state'] = 'ready'
+                return jsonify(_clean_json(out))
+        if c0 and c0.get('data'):
+            age = now - c0['t']
+            # 盤後快照在 24 小時內可直接使用；自行計算的結果快取 30 分鐘。
+            limit = 86400 if c0['data'].get('from_snapshot') else _BV_TTL
+            if age < limit:
+                out = dict(c0['data']); out['state'] = 'ready'
+                return jsonify(_clean_json(out))
+    with _BV_LOCK:
+        if _BV_JOB['running'] and now - _BV_JOB['t0'] < 1200:
+            if _BV_JOB.get('asof', '') == asof:
+                return jsonify({'ok': True, 'state': 'running', 'stage': _BV_JOB['stage'],
+                                'done': _BV_JOB['done'], 'total': _BV_JOB['total'],
+                                'elapsed': int(now - _BV_JOB['t0'])})
+            return jsonify({'ok': True, 'state': 'running', 'stage': '等待另一筆底量超頂量掃描完成…',
+                            'done': 0, 'total': 0, 'elapsed': int(now - _BV_JOB['t0'])})
+        failed = (_BV_JOB['state'] == 'error' and _BV_JOB.get('asof', '') == asof
+                  and not _BV_JOB.get('err_served'))
+        if failed:
+            _BV_JOB['err_served'] = True
+            fail_msg = _BV_JOB.get('error') or '掃描失敗'
+    if failed:
+        fb = _bv_fallback(asof)
+        if fb:
+            fb['state'] = 'ready'
+            fb['warning'] = fail_msg + '；目前顯示上一次成功的資料。'
+            return jsonify(_clean_json(fb))
+        if not refresh:
+            return jsonify({'ok': False, 'state': 'error', 'error': fail_msg})
+    with _BV_LOCK:
+        if _BV_JOB['running'] and time.time() - _BV_JOB['t0'] < 1200:
+            return jsonify({'ok': True, 'state': 'running', 'stage': _BV_JOB['stage'],
+                            'done': _BV_JOB['done'], 'total': _BV_JOB['total'],
+                            'elapsed': int(time.time() - _BV_JOB['t0'])})
+        _BV_JOB.update({'running': True, 'state': 'running', 'stage': '準備掃描底量超頂量…',
+                        'done': 0, 'total': 0, 't0': time.time(), 'error': '',
+                        'err_served': False, 'asof': asof})
+    if sync_mode:
+        _bv_scan_job(refresh, asof)
+        fb = _bv_fallback(asof)
+        if fb:
+            if _BV_JOB['state'] == 'error':
+                fb['warning'] = _BV_JOB['error'] + '；目前顯示上一次成功的資料。'
+                _BV_JOB['err_served'] = True
+            fb['state'] = 'ready'
+            return jsonify(_clean_json(fb))
+        _BV_JOB['err_served'] = True
+        return jsonify({'ok': False, 'state': 'error', 'error': _BV_JOB.get('error') or '掃描失敗'})
+    _sh_threading.Thread(target=_bv_scan_job, args=(refresh, asof), daemon=True).start()
+    return jsonify({'ok': True, 'state': 'running', 'stage': _BV_JOB['stage'], 'done': 0, 'total': 0, 'elapsed': 0})
 
 
 if __name__ == '__main__':
